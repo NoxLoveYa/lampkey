@@ -36,6 +36,8 @@ pub const EVERY: Duration = Duration::from_secs(10);
 /// on, it is asked again this often, and [`TRIES`] times, until it tells another one.
 pub const AGAIN: Duration = Duration::from_millis(150);
 pub const TRIES: u8 = 4;
+/// A blink that would start longer than this after its key was let go says nothing of it any more, and is dropped.
+const LATE: Duration = Duration::from_secs(2);
 
 /// What is known of a board that is followed, and what it is being asked.
 struct Watch {
@@ -65,21 +67,36 @@ struct Watch {
 }
 
 /// The change of profile that a key makes, followed for the key of the new one to blink.
-#[derive(Default)]
-struct Change {
-    /// The answers still to come that may tell where the key leads: 0 once one did, or none will.
-    answers: u8,
-    /// The profile it took the board to, whose key has yet to blink. Only the map of that one starts it.
-    to: Option<u32>,
-    /// That map did not come once: the one more try is all it gets.
-    missed: bool,
+#[derive(Clone, Copy, Default)]
+enum Change {
+    /// None is followed.
+    #[default]
+    Idle,
+    /// A key was let go at `since`: `answers` more may tell another profile than the board was on, where it leads.
+    Sought { since: Instant, answers: u8 },
+    /// It took the board to the profile `to`, whose map starts the blink. `missed`: that map did not come once, and
+    /// the one more try is all it gets.
+    Found {
+        since: Instant,
+        to: u32,
+        missed: bool,
+    },
 }
 
 impl Change {
-    /// A read did not bring the map.
+    /// A read did not bring the map that is waited for.
     fn miss(&mut self) {
-        if mem::replace(&mut self.missed, true) {
-            self.to = None;
+        if let Self::Found { missed, .. } = self
+            && mem::replace(missed, true)
+        {
+            *self = Self::Idle;
+        }
+    }
+
+    /// The board has no map to wait for.
+    fn give_up_map(&mut self) {
+        if matches!(self, Self::Found { .. }) {
+            *self = Self::Idle;
         }
     }
 }
@@ -105,7 +122,8 @@ struct Asked {
     at: Instant,
     /// The layout of the board as it was asked.
     layout: String,
-    /// A key that switches the profile was let go since it was sent: its answer says nothing of where that one leads.
+    /// A key that switches the profile was let go since it was sent: its answer says what the board was on, not where
+    /// that key leads.
     old: bool,
 }
 
@@ -152,12 +170,14 @@ impl Watch {
         self.read_anew(now);
     }
 
-    /// No window shows it any more: its poll was the window's.
-    fn leave(&mut self) {
+    /// No window shows it any more. The question under way and the poll were the window's, and are called off. The
+    /// board is asked anew at once only for a blink: one is followed, or it has yet to say what it is on, without
+    /// which the next key could not be seen to lead elsewhere.
+    fn leave(&mut self, now: Instant) {
         (self.client, self.sent, self.again) = (None, None, false);
-        if !self.stale && self.change.answers == 0 {
-            self.next = None;
-        }
+        (self.asked, self.held) = (None, None);
+        let wanted = self.number.is_none() || !matches!(self.change, Change::Idle);
+        self.next = wanted.then_some(now);
     }
 
     /// A key that switches the profile was let go: which one the board is on is asked at once, or once more after the
@@ -167,26 +187,66 @@ impl Watch {
         if let Some(asked) = &mut self.asked {
             asked.old = true;
         }
-        if light {
+        // A blink that waits was for an earlier key.
+        self.change = if light {
             // The question for this key, and the ones after it.
-            self.change.answers = 1 + TRIES;
-        }
+            Change::Sought {
+                since: now,
+                answers: 1 + TRIES,
+            }
+        } else {
+            Change::Idle
+        };
     }
 
     /// The board said that it is on profile `number`, to a question that is `old` or not ([`Asked::old`]).
     fn told_number(&mut self, number: u32, old: bool) {
+        // The first thing heard of a board is from a current answer: an old one may already tell where the key led.
+        if old && self.number.is_none() {
+            return;
+        }
         if self.number.is_some_and(|was| was != number) {
-            let by_key = self.change.answers > 0;
-            // Nothing blinks for a profile it has left again, nor for one that no key took it to.
-            (self.change.to, self.change.missed) = (by_key.then_some(number), false);
-            if by_key && !old {
-                self.change.answers = 0;
-            }
+            self.retried = false;
+            self.change = match self.change {
+                Change::Sought { since, .. } if !old => Change::Found {
+                    since,
+                    to: number,
+                    missed: false,
+                },
+                sought @ Change::Sought { .. } => sought,
+                // Nothing blinks for a profile it has left again, nor for one that no key took it to.
+                Change::Found { .. } | Change::Idle => Change::Idle,
+            };
         }
         self.number = Some(number);
     }
 
-    fn failed(&mut self) {
+    /// The board answered a question that is `old` or not. It may have told the profile it is about to leave: it is
+    /// asked again soon, unless a question is due now, which sees to that.
+    fn answered(&mut self, old: bool, now: Instant) {
+        let due = self.next.is_some_and(|at| at <= now);
+        if let Change::Sought { answers, .. } = &mut self.change
+            && !old
+            && !due
+        {
+            *answers -= 1;
+            if *answers == 0 {
+                self.change = Change::Idle;
+            } else {
+                self.next = Some(now + AGAIN);
+            }
+        }
+    }
+
+    /// A question, `old` or not, got no answer or could not be sent at all.
+    fn unanswered(&mut self, old: bool) {
+        // A later key still has its answer to come.
+        if !old {
+            match self.change {
+                Change::Sought { .. } => self.change = Change::Idle,
+                _ => self.change.miss(),
+            }
+        }
         self.failures = self.failures.saturating_add(1);
         if self.failures >= 2 {
             // What is dropped is read again.
@@ -197,11 +257,22 @@ impl Watch {
         }
     }
 
+    /// What failed is given its one more try: soon when a blink waits for it, as a late one says nothing, else with the
+    /// poll, or here when there is none.
+    fn try_again(&mut self, now: Instant) {
+        if !self.stale || self.asked.is_some() {
+            return;
+        }
+        if matches!(self.change, Change::Found { missed: true, .. }) {
+            let soon = now + AGAIN;
+            self.next = Some(self.next.map_or(soon, |due| due.min(soon)));
+        } else if self.client.is_none() && self.failures < 2 {
+            self.next.get_or_insert(now + EVERY);
+        }
+    }
+
     /// Takes what was read of the board, whose layout is `layout`.
     fn take(&mut self, setup: KeySetup, layout: &Layout) {
-        if self.number != Some(setup.profile) {
-            self.retried = false;
-        }
         // A read that is old is held back, never taken.
         self.told_number(setup.profile, false);
         self.stale = setup.missed && !self.retried;
@@ -212,7 +283,7 @@ impl Watch {
             if self.stale {
                 self.change.miss();
             } else {
-                self.change.to = None;
+                self.change.give_up_map();
             }
         }
         self.profile = setup.details;
@@ -296,8 +367,10 @@ impl Legends {
 
     /// The window of `client` is gone, or shows the preview no more. A question under way for it alone is called off.
     pub fn unwatch(&mut self, client: u64) {
+        let now = self.now();
         let its = |w: &&mut Watch| w.client.as_ref().is_some_and(|c| c.id == client);
-        self.boards.values_mut().filter(its).for_each(Watch::leave);
+        let shown = self.boards.values_mut().filter(its);
+        shown.for_each(|w| w.leave(now));
     }
 
     /// The board a window shows.
@@ -450,7 +523,9 @@ impl Engine {
             }
             _ => {
                 // A window shows one board.
-                self.legends.boards.values_mut().for_each(Watch::leave);
+                let shown = self.legends.boards.values_mut();
+                let shown = shown.filter(|w| w.client.is_some());
+                shown.for_each(|w| w.leave(now));
                 // A board that is followed already stays so.
                 let boards = &mut self.legends.boards;
                 let watch = boards.entry(device).or_insert_with(|| Watch::new(now));
@@ -540,7 +615,7 @@ impl Engine {
         }
         if !on {
             let shown = self.legends.boards.values_mut();
-            shown.for_each(|w| w.change = Change::default());
+            shown.for_each(|w| w.change = Change::Idle);
         }
     }
 
@@ -583,7 +658,7 @@ impl Engine {
             if watch.asked.take().is_some() || watch.client.is_none() {
                 watch.next = Some(now);
             }
-            watch.change = Change::default();
+            watch.change = Change::Idle;
             return self.signs.stop_blink(device);
         }
         if let Some(asked) = watch.asked.take() {
@@ -597,7 +672,10 @@ impl Engine {
                         watch.failures = 0;
                         match watch.held.take() {
                             // A key was let go since this was asked: the next answer counts.
-                            Some(setup) if asked.old => watch.held = Some(setup),
+                            Some(setup) if asked.old => {
+                                watch.told_number(profile, true);
+                                watch.held = Some(setup);
+                            }
                             Some(setup) if setup.profile == profile => {
                                 if let Some(layout) = layout {
                                     watch.take(setup, layout);
@@ -618,6 +696,7 @@ impl Engine {
                 },
                 Question::Keys(answer) => match answer.try_recv() {
                     Ok(setup) if asked.old => {
+                        watch.told_number(setup.profile, true);
                         watch.held = Some(setup);
                         Some(true)
                     }
@@ -633,44 +712,21 @@ impl Engine {
             };
             match answered {
                 None => watch.asked = Some(asked),
-                Some(true) => {
-                    // It may have told the profile it is about to leave. A question that is due now sees to that.
-                    let due = watch.next.is_some_and(|at| at <= now);
-                    if watch.change.answers > 0 && !asked.old && !due {
-                        watch.change.answers -= 1;
-                        if watch.change.answers > 0 {
-                            watch.next = Some(now + AGAIN);
-                        }
-                    }
-                }
-                Some(false) => {
-                    watch.failed();
-                    // A later key still has its answer to come.
-                    if !asked.old {
-                        watch.change.answers = 0;
-                        watch.change.miss();
-                    }
-                }
+                Some(true) => watch.answered(asked.old, now),
+                Some(false) => watch.unanswered(asked.old),
             }
-            // What failed is given its one more try: soon when a blink waits for it, as a late one says nothing, else with
-            // the poll, or here when there is none.
-            let unread = watch.stale && watch.asked.is_none();
-            if unread && watch.change.missed && watch.change.to.is_some() {
-                let soon = now + AGAIN;
-                watch.next = Some(watch.next.map_or(soon, |due| due.min(soon)));
-            } else if unread && watch.client.is_none() && watch.failures < 2 {
-                watch.next.get_or_insert(now + EVERY);
-            }
+            watch.try_again(now);
         }
         // The board has left the profile whose key may still blink.
         let mut relit = was.is_some() && was != watch.number && self.signs.stop_blink(device);
-        let read = watch.map.as_ref();
-        if let Some(map) = read.filter(|m| Some(m.profile) == watch.change.to) {
-            if let Some(at) = map.own {
+        if let Change::Found { since, to, .. } = watch.change
+            && let Some(map) = watch.map.as_ref().filter(|m| m.profile == to)
+        {
+            if let Some(at) = map.own.filter(|_| now.duration_since(since) <= LATE) {
                 self.signs.blink(device, at, now);
                 relit = true;
             }
-            watch.change.to = None;
+            watch.change = Change::Idle;
         }
         if watch.asked.is_none() && mem::take(&mut watch.again) {
             watch.read_anew(now);
@@ -709,7 +765,10 @@ impl Engine {
                             old: false,
                         });
                     }
-                    None => watch.failed(),
+                    None => {
+                        watch.unanswered(false);
+                        watch.try_again(now);
+                    }
                 }
             }
         }

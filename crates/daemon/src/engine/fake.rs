@@ -536,6 +536,10 @@ pub struct RecordingHost {
     pub full_reads: AtomicUsize,
     /// Those of them that wait for [`Self::finish_labels`].
     pub labels_waiting: Mutex<Vec<LabelQuestion>>,
+    /// For each of them, in the order they were asked: whether it was called off.
+    pub labels_off: Mutex<Vec<Arc<AtomicBool>>>,
+    /// No question for the labels can be sent.
+    pub labels_unsent: AtomicBool,
     /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
     pub fn_slow: AtomicBool,
     pub fn_waiting: Mutex<Vec<Question>>,
@@ -568,7 +572,8 @@ impl RecordingHost {
     }
 
     fn keep_question<T: Send + 'static>(&self, value: T, answered: Answered) -> Pending<T> {
-        let (answer, _, pending) = Pending::channel();
+        let (answer, called_off, pending) = Pending::channel();
+        self.labels_off.lock().unwrap().push(called_off);
         let finish = move |answers: bool| {
             if answers {
                 // Nobody waits for one that was called off.
@@ -646,6 +651,9 @@ impl Host for RecordingHost {
         _: FnInterface,
         answered: Answered,
     ) -> Option<Pending<KeySetup>> {
+        if self.labels_unsent.load(Ordering::SeqCst) {
+            return None;
+        }
         self.full_reads.fetch_add(1, Ordering::SeqCst);
         let mut setup = self.key_setup();
         setup.details = Some(BoardProfile {
@@ -662,6 +670,9 @@ impl Host for RecordingHost {
         _: FnInterface,
         answered: Answered,
     ) -> Option<Pending<KeySetup>> {
+        if self.labels_unsent.load(Ordering::SeqCst) {
+            return None;
+        }
         let setup = self.key_setup();
         Some(self.keep_question(setup, answered))
     }
@@ -672,6 +683,9 @@ impl Host for RecordingHost {
         _: FnInterface,
         answered: Answered,
     ) -> Option<Pending<u32>> {
+        if self.labels_unsent.load(Ordering::SeqCst) {
+            return None;
+        }
         self.labels_asked.lock().unwrap().push(false);
         let profile = self.profile.load(Ordering::SeqCst);
         Some(self.keep_question(profile, answered))
