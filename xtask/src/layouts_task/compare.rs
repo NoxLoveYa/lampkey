@@ -103,7 +103,8 @@ fn differences(
     let bar = |l: &Layout| l.space_lights().collect::<Vec<_>>();
     let (own_bar, other_bar) = (bar(l), bar(other));
     let bars_differ = own_bar != other_bar;
-    if bars_differ && !of_variant {
+    // a split bar is another one by design, and so is the bar in a JIS bottom row
+    if bars_differ && !(of_variant && varies(l.variant, KeyId::Space, true)) {
         let count = |b: &[KeyId]| if b.is_empty() { 1 } else { b.len() };
         let extra: Vec<KeyId> = own_bar
             .iter()
