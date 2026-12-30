@@ -21,8 +21,8 @@ pub mod brand {
     /// The form for the owners of other keyboards: `.github/ISSUE_TEMPLATE/test-my-keyboard.yml`.
     pub const FORM: &str =
         "https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml";
-    /// Under the switches of Settings, Keys: what two of them ask of the keyboard.
-    pub const KEYS_NEED: &str = "The Fn layer and locked keys need a Wooting with recent firmware, and only one of its model connected.";
+    /// Under the switches of Settings, Keys: what all but Caps Lock ask of the keyboard.
+    pub const KEYS_NEED: &str = "The Fn layer, locked keys and profile changes need a Wooting with recent firmware, and only one of its model connected.";
 }
 
 /// How a keyboard is, in one sentence, and the one thing to do about it.

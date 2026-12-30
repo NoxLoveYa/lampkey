@@ -2786,6 +2786,57 @@ fn turning_the_light_for_profiles_off_ends_a_blink_and_the_questions() {
 }
 
 #[test]
+fn the_light_switched_off_takes_every_blink_with_it_and_brings_none_back() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    // One under way ends.
+    take_profile(&r, 1);
+    switch_light(&r, false);
+    assert!(!r.host.needs.lock().unwrap().every_profile);
+    switch_light(&r, true);
+    assert_eq!(r.colors("A"), look, "it ended");
+    answer(&r);
+
+    // One that waits for the maps of the new profile is given up.
+    r.host.profile.store(2, Ordering::SeqCst);
+    switch_key(&r);
+    answer(&r);
+    switch_light(&r, false);
+    asked(&r);
+    // Nothing is asked in the dark, and a key that switches the profile is nobody's.
+    r.host.profile.store(0, Ordering::SeqCst);
+    switch_key(&r);
+    r.engine.pass(EVERY);
+    answer(&r);
+    assert!(asked(&r).is_empty());
+    assert!(dark(&r.colors("A")));
+    switch_light(&r, true);
+    answer(&r);
+    answer(&r);
+    assert_eq!(r.colors("A"), look, "nothing old");
+
+    // The next change blinks as ever.
+    take_profile(&r, 1);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+}
+
+#[test]
+fn a_window_that_hears_a_profile_key_in_the_dark_starts_no_blink() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    show_a(&r, &r.client);
+    answer(&r);
+    switch_light(&r, false);
+    take_profile(&r, 1);
+    switch_light(&r, true);
+    assert_eq!(r.colors("A"), look);
+    take_profile(&r, 2);
+    assert_eq!(blinking(&r), [(2, Rgb::BLACK)]);
+}
+
+#[test]
 fn a_newer_key_takes_back_the_blink_the_one_before_left_waiting() {
     let r = profile_rig();
     let look = r.colors("A");

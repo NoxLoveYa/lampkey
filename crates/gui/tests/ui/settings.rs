@@ -278,18 +278,18 @@ fn both_pages_fit_the_smallest_window() {
     settle();
     assert!(place() < -150.0, "{}", place());
     shot("settings-end-900x600-dark");
-    // On to the switch of the locked keys, and the note under it.
-    for _ in 0..2 {
+    // On to the switch of the profile changes, the last of the keys, and the note under it.
+    for _ in 0..3 {
         press_key(&c.window, Key::Tab);
     }
-    wheel(&c.window, -160.0);
+    wheel(&c.window, -2000.0);
     shot_both("settings-keys-900x600", &c.window);
     resize(1100, 700);
     wheel(&c.window, -2000.0);
     shot_both("settings-keys", &c.window);
     wheel(&c.window, 2000.0);
     resize(900, 600);
-    for _ in 0..2 {
+    for _ in 0..3 {
         press_key(&c.window, Key::Backtab);
     }
     for _ in 0..9 {

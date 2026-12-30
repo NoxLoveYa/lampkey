@@ -61,7 +61,7 @@ colours the drawn keyboard shares with them.
 | Part | 1100x700 | 900x600 | Content |
 |---|---|---|---|
 | Bar | 52 | 52 | word mark, nav (Lighting, Presets, My looks), right: keyboard name with menu, settings, window buttons 44 wide |
-| Keyboard name in the bar | | while the keyboard tells its profile: "name · profile", cut with dots; behind it a "Tachyon" pill (24 high, r 8, `tone`) while the profile has that mode saved as on, with the tooltip "Tachyon is on in this profile, as saved in Wootility". The tooltip of the button and a row of the menu have the profile and what it has saved as on ("Saved in Wootility: …"); picking the row shows the message again. Before the name, while the saved profile leaves less than the full light: a bulb (32 square, `ink`, no colour of its own), with a note under it that wraps (300 wide, `ink`): "This profile leaves 70% of the light, as saved in Wootility. You can raise its brightness there.", with Tachyon on also "With Tachyon on, you may have to unlock it first." The note takes no focus and blocks nothing. It shows at once under the pointer and while the keyboard is on the bulb, and a press or Enter holds it until Esc, a press elsewhere, the focus moving on, or another board or profile. The percent is also in the message and the row, as "Light 70%". Bulb and words go when the profile can no longer be told |
+| Keyboard name in the bar | | while the keyboard tells its profile: "name · profile", cut with dots; behind it a "Tachyon" pill (24 high, r 8, `tone`) while the profile has that mode saved as on, with the tooltip "Tachyon is on in this profile, as saved in Wootility". The tooltip of the button and a row of the menu have the profile and what it has saved as on ("Saved in Wootility: …"); picking the row shows the message again. Before the name, while the saved profile leaves less than the full light and the light is not switched off: a bulb (32 square, `ink`, no colour of its own), with a note under it that wraps (300 wide, `ink`): "This profile leaves 70% of the light, as saved in Wootility. You can raise its brightness there.", with Tachyon on also "With Tachyon on, you may have to unlock it first." The note takes no focus and blocks nothing. It shows at once under the pointer and while the keyboard is on the bulb, and a press or Enter holds it until Esc, a press elsewhere, the focus moving on, or another board or profile. The percent is also in the message and the row, as "Light 70%". Bulb and words go when the profile can no longer be told |
 | Head | 80 (96 on pages) | 64 (80) | h1 + sub-line left, actions right |
 | Stage | what is left: 372 high | 312 high | keyboard, centred |
 | Dock | 196, padding 20 | 172, padding 14 | the only part that differs per screen |
@@ -159,7 +159,7 @@ The sentences with a brand in them are in `gui::devices::brand`, nowhere else.
 
 **The light is off** (switched off in the tray): every screen says it in the bar, "Wooting 60HE · light off" with the crossed bulb, and
 the first row of that menu is "Turn the light on". Using or changing a look leaves it off; the message is then "Candy is your look
-now. The light is off."
+now. The light is off." No profile key blinks, and the bulb of a dimmed profile is not shown: it is back with the light.
 
 ### 5.2 What a click does to work (binding)
 - **Look**: the keyboard, the head and the stage change at once. Edits of the look you leave stay with it as its draft. Coming
@@ -307,8 +307,8 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 ### 5.11 Settings and About (`app-settings*`, `app-about*`)
 Two columns, one under the other in a narrow window; rows 60 high with a line of help each. Licences: names in H3, text in small, lines of 21; Page Up/Down moves by whole lines. App: Theme, Start with Windows, When Lampkey closes
 (Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away, Sleep mode
-("Set times" works before it is turned on). Keys: Show the Fn layer, Show Caps Lock, Show locked keys, one short line each; what
-Lampkey reads for them and what they need is said once, in a note under the rows.
+("Set times" works before it is turned on). Keys: Show the Fn layer, Show Caps Lock, Show locked keys, Show profile changes, one short line
+each; what Lampkey reads for them and what they need is said once, in a note under the rows.
 Driver: Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
 typeface, source code, licences of others.
 
