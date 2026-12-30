@@ -76,6 +76,8 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
+        // Before anything is rendered: a keyboard that comes back after none was there gets the full light.
+        self.sleep.attend(self.board_there(), Instant::now());
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_caps();
         let layers = self.profile().layers.clone();
@@ -458,11 +460,7 @@ impl Engine {
                 && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
         });
         let settings = self.profiles.settings();
-        let sleep_needs = Sleep::wanted(settings)
-            && self
-                .devices
-                .iter()
-                .any(|d| d.connected() && d.live.is_some());
+        let sleep_needs = Sleep::wanted(settings) && self.board_there();
         let needs = KeyNeeds {
             every_key: effect_needs
                 || self.preview.has_clients()
@@ -480,6 +478,11 @@ impl Engine {
             self.push_previews();
         }
         self.host.input_needs(needs);
+    }
+
+    /// Whether a keyboard is there that the engine can light.
+    fn board_there(&self) -> bool {
+        self.devices.iter().any(|d| d.connected())
     }
 
     /// Whether a connected board can show the Caps Lock light now. One in a layout check or a calibration cannot.

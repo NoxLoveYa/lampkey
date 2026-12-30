@@ -55,6 +55,8 @@ pub struct Sleep {
     woke: Option<KeyId>,
     /// When it was last asked whether the mouse moved.
     asked: Option<Instant>,
+    /// Whether there is a keyboard to put to sleep. Without one nothing is timed or asked.
+    attended: bool,
 }
 
 impl Sleep {
@@ -68,7 +70,25 @@ impl Sleep {
             steps: 0,
             woke: None,
             asked: None,
+            attended: true,
         }
+    }
+
+    /// Whether a keyboard is there to be lit. When the last one goes, the light is full again and every timer
+    /// ends; the first one back finds it so, and the time starts anew.
+    pub fn attend(&mut self, board: bool, now: Instant) {
+        if board == self.attended {
+            return;
+        }
+        self.attended = board;
+        if self.light != Light::Full || self.fade.is_some() {
+            self.light = Light::Full;
+            self.fade = None;
+            self.woke = None;
+            self.steps = self.steps.wrapping_add(1);
+        }
+        self.seen = now;
+        self.asked = None;
     }
 
     /// Tests move the time on by making all that happened older.
@@ -162,7 +182,7 @@ impl Sleep {
     /// When it is to be asked whether the mouse moved: as the light would go down, and again and again while it is
     /// down. `None`: never, or not before a key.
     pub fn next_ask(&self, settings: &Settings) -> Option<Instant> {
-        if !settings.wake_mouse || !Self::wanted(settings) {
+        if !self.attended || !settings.wake_mouse || !Self::wanted(settings) {
             return None;
         }
         match self.light {
@@ -194,6 +214,9 @@ impl Sleep {
 
     /// Brings the light in line with the time. `held`: a key is down, so someone is there.
     pub fn update(&mut self, settings: &Settings, held: bool, now: Instant) {
+        if !self.attended {
+            return;
+        }
         if held {
             self.seen = now;
         }
@@ -211,6 +234,9 @@ impl Sleep {
 
     /// When the light changes next by itself. `None`: only a key changes it, and nothing is armed.
     pub fn next(&self, settings: &Settings) -> Option<Instant> {
+        if !self.attended {
+            return None;
+        }
         let changes = match self.light {
             Light::Off => None,
             Light::Dim => self.at(settings, settings.off_after),

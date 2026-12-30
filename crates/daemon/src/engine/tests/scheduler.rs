@@ -874,6 +874,32 @@ fn the_mouse_wakes_only_when_asked_to() {
     wait_for_writes(&r, from, 2);
 }
 
+#[test]
+fn without_a_keyboard_nothing_is_timed_and_the_first_one_back_is_lit() {
+    let r = one_board();
+    let look = r.colors("A");
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.dim_after = 0;
+        s.off_after = 1;
+        s.wake_mouse = true;
+    });
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    r.unplug("A");
+    assert!(!r.engine.pass(Duration::ZERO), "no timer and no question");
+    r.engine.pass(UNIT * 5);
+    let from = writes(&r);
+    r.plug("A");
+    r.wait_for("a frame", |r| writes(r) > from);
+    settle(&r);
+    for frame in frames(&r, from) {
+        assert_eq!(frame, look, "lit from the first frame on");
+    }
+    assert!(r.engine.pass(Duration::ZERO), "the time runs again");
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]
