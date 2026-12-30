@@ -165,7 +165,11 @@ pub fn send_frame(
     still: bool,
 ) -> Result<(), String> {
     let Device {
-        id, status, live, ..
+        id,
+        status,
+        live,
+        wrote,
+        ..
     } = dev;
     let Some(live) = live else { return Ok(()) };
     let Some(frame) = &live.frame else {
@@ -175,6 +179,9 @@ pub fn send_frame(
         live.unsent = true;
         return Ok(());
     }
+    // A frame sent again counts too: the next step of a fade waits from here. The light in it is the same.
+    let step = wrote.is_some_and(|(_, step)| step);
+    *wrote = Some((Instant::now(), step));
     let written = write(provider, id, status, &live.layout, frame, still);
     live.unsent = !matches!(written, Ok(false));
     written.map(|_| ())

@@ -935,12 +935,50 @@ fn a_fade_writes_no_more_often_than_the_board_takes_frames() {
     }
 }
 
+/// A rescan sends the frame again, between two steps of a fade: the next step waits from there.
+#[test]
+fn a_frame_sent_again_during_a_fade_keeps_the_boards_frame_rate() {
+    let mut slow = board("A", "ansi", LayoutStatus::Exact);
+    slow.max_fps = 4;
+    // A fade of 20 s: no stall of this test outlasts it.
+    let unit = Duration::from_secs(600);
+    let r = Rig::with_sleep_unit(vec![slow], unit);
+    r.plug("A");
+    sleeping(&r, 0, 1);
+    r.engine.pass(unit);
+    // To the middle of the fade, where every step changes the light.
+    r.engine.pass(unit / 60);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 1);
+    let step = r.fake.last_write("A").unwrap().at;
+    // Well into the wait for the next one.
+    r.wait_for("half a step", |_| {
+        step.elapsed() > Duration::from_millis(150)
+    });
+    r.plug("A");
+    // Only the frame sent again is a still one while the fade goes on.
+    let after_again = |r: &Rig| {
+        let all = r.fake.writes_to("A");
+        let again = all.iter().skip(from).position(|w| w.still)? + from;
+        Some(all.get(again + 1)?.at - all[again].at)
+    };
+    r.wait_for("the next step", |r| after_again(r).is_some());
+    let gap = after_again(&r).unwrap();
+    assert!(
+        gap >= Duration::from_millis(240),
+        "two writes {gap:?} apart"
+    );
+}
+
+/// A sleep unit whose fades outlast any stall of a test: they end only when the test moves the time on.
+const LONG_UNIT: Duration = Duration::from_secs(3600);
+
 /// A colour that is dragged makes the scene anew at every step; the board's frame rate holds all the same.
 #[test]
 fn a_look_changed_during_a_fade_keeps_the_boards_frame_rate_and_the_last_one_arrives() {
     let mut slow = board("A", "ansi", LayoutStatus::Exact);
     slow.max_fps = 10;
-    let r = Rig::new(vec![slow]);
+    let r = Rig::with_sleep_unit(vec![slow], LONG_UNIT);
     r.plug("A");
     sleeping(&r, 1, 0);
     let paint = |color| {
@@ -953,12 +991,13 @@ fn a_look_changed_during_a_fade_keeps_the_boards_frame_rate_and_the_last_one_arr
     };
     paint(RED);
     let from = writes(&r);
-    r.engine.pass(UNIT);
+    r.engine.pass(LONG_UNIT);
+    // The first of these brings the light back, and all of them come while it does.
     for color in [GREEN, BLUE, RED, GREEN, BLUE] {
         paint(color);
     }
     // The fade comes to its end, and one more change follows right behind its last frame.
-    r.engine.pass(UNIT / 30);
+    r.engine.pass(LONG_UNIT / 30);
     settle(&r);
     assert_eq!(r.colors("A"), vec![BLUE; 4], "held back, then sent");
     paint(RED);
@@ -1006,9 +1045,10 @@ fn a_board_lost_as_it_goes_dark_comes_back_lit() {
     let r = one_board();
     let look = r.colors("A");
     sleeping(&r, 0, 1);
-    r.engine.pass(UNIT);
+    // Armed before the fade starts: the board takes light until the fade first writes none.
     r.fake.state().drop_dark = true;
-    r.engine.pass(UNIT / 30);
+    r.engine.pass(UNIT);
+    // The fade ends by itself: moving the time on again could start a round that sees the board gone.
     r.wait_for("the dark frame to fail", |r| !r.fake.state().drop_dark);
     // No request is sent meanwhile: the round after one would see the board gone by itself.
     r.wait_for("the retry and all it brings", |r| !r.engine.armed());
