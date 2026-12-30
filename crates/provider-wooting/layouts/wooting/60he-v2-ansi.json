@@ -68,8 +68,8 @@
     { "id": "Space.4", "label": "", "rect": [7.5, 4, 1.25, 1], "matrix": [5, 7] },
     { "id": "Space.5", "label": "", "rect": [8.75, 4, 1.25, 1], "matrix": [5, 8] },
     { "id": "AltRight", "label": "Alt", "rect": [10, 4, 1.25, 1], "matrix": [5, 10] },
-    { "id": "MetaRight", "label": "Win", "rect": [11.25, 4, 1.25, 1], "matrix": [5, 11] },
-    { "id": "Fn", "label": "Fn", "rect": [12.5, 4, 1.25, 1], "matrix": [5, 12] },
-    { "id": "ControlRight", "label": "Ctrl", "rect": [13.75, 4, 1.25, 1], "matrix": [5, 13] }
+    { "id": "ContextMenu", "label": "Menu", "rect": [11.25, 4, 1.25, 1], "matrix": [5, 11] },
+    { "id": "ControlRight", "label": "Ctrl", "rect": [12.5, 4, 1.25, 1], "matrix": [5, 12] },
+    { "id": "Fn", "label": "Fn", "rect": [13.75, 4, 1.25, 1], "matrix": [5, 13] }
   ]
 }

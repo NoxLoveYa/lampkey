@@ -69,7 +69,7 @@ colours the drawn keyboard shares with them.
 - **Stage screens**: Lighting, Customise, Layers, Keys, opened preset, Choose keys, Keyboard setup and its tools. **Pages** (head,
   optional filter row, scrolling content): effect picker, Presets, My looks, Settings, About.
 - **Size of the keyboard**: `unit = floor(min(cap, (w - 2 side) / (cols + 0.68), (stage height - 20) / (rows + 0.86)))`, `side` 28
-  (narrow 24), `cap` 60 (84 above 760 high). This gives px per key: 60HE+ 60 / 49, 80HE 47 / 39, Two HE 45 / 36. A large board
+  (narrow 24), `cap` 60 (84 above 760 high). This gives px per key: 60HE+ 60 / 49, 80HE 49 / 41, Two HE 45 / 36. A large board
   uses the full width; it is not cut, scrolled or drawn differently.
 - **Light on the page** is zero 24 px below the head, at the dock, and at the side edges (ramp 70 px). No visible edge, and all
   text keeps its contrast.

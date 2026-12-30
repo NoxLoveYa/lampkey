@@ -505,7 +505,7 @@ mod tests {
         let r = resolve(&src, &dst, &used, ResolveOptions::default());
 
         assert!(!r.missing.is_empty());
-        assert_eq!(r.offset, [0.0, -1.5]);
+        assert_eq!(r.offset, [0.0, -1.3]);
         assert_eq!(r.same_name, set(&WASD), "4 same name");
         assert_eq!(r.missing.len(), 44, "Not on your keyboard · 44");
         assert_eq!(
@@ -568,7 +568,7 @@ mod tests {
             "nothing is missing: the window stays closed"
         );
         assert_eq!(r.same_name.len(), 13, "13 same name");
-        assert_eq!(r.offset, [0.0, 1.5]);
+        assert_eq!(r.offset, [0.0, 1.3]);
         assert_eq!(
             r.fills,
             KeyMap::from([
@@ -653,7 +653,7 @@ mod tests {
             r.suggestions,
             BTreeMap::from([(KeyId::IntlBackslash, KeyId::ShiftLeft)])
         );
-        // JIS has 4 keys ISO lacks, and a fifth light under its space bar.
+        // JIS has 5 keys ISO lacks, and a fifth light under its space bar.
         assert_eq!(
             r.new_keys.iter().copied().collect::<BTreeSet<_>>(),
             set(&[
@@ -661,6 +661,7 @@ mod tests {
                 KeyId::IntlRo,
                 KeyId::NonConvert,
                 KeyId::Convert,
+                KeyId::KanaMode,
                 KeyId::SpaceLed(3)
             ])
         );

@@ -291,7 +291,7 @@ fn a_split_space_and_fn_light_the_keys_in_their_spot_on_a_generic_board() {
         Some([255, 255, 255])
     );
 
-    // With it, Space takes the colour of the half under its middle and Fn lands on a key next to the arrows.
+    // With it, Space takes the colour of the half under its middle and Fn, the last key of its row, lands on right Ctrl.
     let mut fitted = Preview::new_fitted(SPLIT_PAINT, &target_text, Some(&source)).unwrap();
     let frame = fitted.render(FRAME_MS as f64).to_vec();
     let space = color_of(&frame, &target, KeyId::Space).unwrap();
@@ -300,7 +300,7 @@ fn a_split_space_and_fn_light_the_keys_in_their_spot_on_a_generic_board() {
         color_of(&frame, &target, KeyId::KeyW),
         Some([255, 255, 255])
     );
-    let fn_spot = color_of(&frame, &target, KeyId::ContextMenu).unwrap();
+    let fn_spot = color_of(&frame, &target, KeyId::ControlRight).unwrap();
     assert_eq!(fn_spot, [0, 0, 255], "the Fn key's spot");
 }
 
