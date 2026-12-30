@@ -4,7 +4,7 @@
 // WebGL context for all cards); opening one shows it on a large keyboard (presets/detail.js).
 // Deep link: presets.html#<kind>/<slug>.
 
-import { loadLayoutList, loadLayout, findPreset, groupLayouts, DEFAULT_LAYOUT, PRESET_ID } from '../data.js';
+import { loadLayoutList, loadLayout, loadBrands, findPreset, groupLayouts, DEFAULT_LAYOUT, PRESET_ID } from '../data.js';
 import { createCardHub, VIEW } from '../card-hub.js';
 import { createListbox } from '../listbox.js';
 import { motion } from '../motion.js';
@@ -194,7 +194,8 @@ async function build(site) {
   const { engine, ground, idle } = site;
   let layoutList;
   let first;
-  [index, layoutList, first] = await Promise.all([site.library(), loadLayoutList(), loadLayout(DEFAULT_LAYOUT)]);
+  let brands;
+  [index, layoutList, first, brands] = await Promise.all([site.library(), loadLayoutList(), loadLayout(DEFAULT_LAYOUT), loadBrands()]);
   step('data');
   // nothing is bound before the files are here: a try that fails leaves nothing to bind twice
   motion.bind($('#pr-grid-pause'));
@@ -206,7 +207,7 @@ async function build(site) {
   boardPicker = createListbox({
     root: $('#pr-lb'),
     label: 'Preview on',
-    groups: groupLayouts(layoutList).map((g) => ({ key: g.key, title: g.title, items: g.layouts.map((l) => ({ id: l.id, label: l.name || l.id })) })),
+    groups: groupLayouts(layoutList, brands).map((g) => ({ key: g.key, title: g.title, items: g.layouts.map((l) => ({ id: l.id, label: l.name || l.id })) })),
     value: DEFAULT_LAYOUT,
     onChange: useBoard,
   });

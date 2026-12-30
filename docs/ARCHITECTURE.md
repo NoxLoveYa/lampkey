@@ -282,6 +282,8 @@ The build script of `crates/brands` finds `crates/provider-*/layouts/<brand>/*.j
 
 A board's layout is the one its provider detected, and `Brand` answers the rest: `layout(id)` is a file of the brand or the grid a `generic-RxC` id names, and `layout_choices(detected)` is every file of the detected layout's model, in the order ANSI, ISO, JIS, ANSI split, ISO split, named `<model> <variant>`. A grid is offered alone.
 
+The names a user reads come from the list too, or from the keyboard concerned, so a new brand changes no text of the window or the site. `ProviderFactory::name` is the brand in a sentence: with no keyboard there the window names every brand ("No Wooting keyboard found", with two "No Wooting or Acme keyboard found"), and under the switches of Settings, Keys those with a key or `Fn` interface. `ProviderFactory::software` is the brand's own program ("Wootility"), named with what a profile of the shown keyboard has saved; without one the window says "on the keyboard". The tray names a waiting board's vendor from the catalog, and a left-alone board by its own name ("Left alone", while no other works and none waits for a library). `cargo xtask site` writes `site/gen/brands.json`, `{ "brands": [{ "id", "name" }] }` in the order of the list (`id` is the folder of the layout ids): "Which keyboards work?" and the groups of the layout list read it. The catalog is not asked for names: a brand without a vendor library has no entry there. Tachyon mode and what it says of it are Wooting's and stay worded so.
+
 A vendor library is optional. The daemon starts a factory when one of its boards is plugged in, with the library it has for it or with none, and only the factory knows whether that will do. A brand with a library answers none with `NotInstalled`: its boards are `SdkMissing` and the install flow below runs. A brand without one (a keyboard written to directly) ignores the argument. It has no catalog entry and no `installed.json` entry, so nothing offers to install, update or remove anything, and keyboard setup says its driver is built in.
 
 ### Light over HID (no vendor library)
@@ -433,7 +435,7 @@ The screens say *look*. Files, protocol and code still say *profile* for the sam
 ### Errors and hotplug
 
 - Libraries: `thiserror` enums (`ProviderError::{NotInstalled, LoadFailed, Disconnected, Io}`). Binary: `Box<dyn Error>` at the top level.
-- Device states: `SdkMissing`, `Ready`, `Disconnected`, `Error(msg)`, `Refused(why)` (a board without a vendor library that is not known: the window says `why`, then that it is left alone). Shown in the tray tooltip and in keyboard setup.
+- Device states: `SdkMissing`, `Ready`, `Disconnected`, `Error(msg)`, `Refused(why)` (a board without a vendor library that is not known: the window says `why`, then that it is left alone). Shown in the tray's status line and in keyboard setup.
 - SDK missing: the device stays `SdkMissing`. The engine runs without output.
 - Unplug: a `write_frame` error or a hotplug removal → `Disconnected`, writes stop. Replug: `rescan()`, then the current frame is sent again. Target ≤ 2 s, no restart.
 - Load failure (bad hash, missing export): provider `Error`, others keep working, the user can re-install.

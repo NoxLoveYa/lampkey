@@ -32,11 +32,17 @@ fn a_refused_board_is_listed_with_why_never_written_and_leaves_with_its_plug() {
     );
     // It counts as there: nothing is asked again.
     assert!(!r.engine.armed());
+    // The tray names a board that is left alone only while no other works.
+    let tray = || r.host.tray.lock().unwrap().last().unwrap().status.clone();
+    assert!(tray().starts_with("Fake A \u{b7} "), "{}", tray());
+    r.unplug("A");
+    assert_eq!(tray(), "Fake R \u{b7} Left alone");
     r.events();
 
     r.unplug("R");
-    assert_eq!(r.devices().len(), 1);
+    assert!(!r.devices().iter().any(|d| d.id == Rig::id("R")));
     assert!(r.events().contains(&Event::DeviceRemoved(Rig::id("R"))));
+    assert!(tray().starts_with("No keyboard \u{b7} "), "{}", tray());
 }
 
 #[test]

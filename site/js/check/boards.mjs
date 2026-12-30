@@ -142,7 +142,8 @@ export async function boardChecks() {
     await p.waitFor('the vendors', `document.querySelector('#vendors').textContent.length > 0`);
     const text = await p.ev(`(() => { const c = document.documentElement.cloneNode(true); c.querySelectorAll('#vendors, #pr-lb, #pr-grid').forEach((n) => n.remove()); c.querySelectorAll('script, style').forEach((n) => n.remove()); return c.textContent + [...c.querySelectorAll('[aria-label], [alt], meta[content]')].map((n) => n.getAttribute('aria-label') || n.getAttribute('alt') || n.getAttribute('content')).join(' '); })()`);
     check('pages: no vendor name outside the data-driven answer', !/wooting/i.test(text), (text.match(/.{0,30}wooting.{0,30}/i) || [''])[0]);
-    check('questions: the vendor answer comes from the catalog', /wooting/i.test(await p.ev(`document.querySelector('#vendors').textContent`)) === /wooting/i.test(fs.readFileSync(path.join(siteDir, 'gen/catalog.json'), 'utf8')));
+    const brands = JSON.parse(fs.readFileSync(path.join(siteDir, 'gen/brands.json'), 'utf8')).brands.map((b) => b.name);
+    check('questions: the vendor answer comes from the list of brands', await p.ev(`document.querySelector('#vendors').textContent`) === `Supported now: ${brands.join(', ')}.`);
     none(p);
     await p.close();
   });

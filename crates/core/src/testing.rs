@@ -1,6 +1,6 @@
 //! For the tests of a brand without a vendor library: a bus with stand-in keyboards ([`StandBus`]) and the rules every
 //! such brand is held to ([`hid_rules`]). A brand's crate turns the feature `testing` of this crate on for its tests
-//! only, so none of this is in the program.
+//! only, so none of this is in the program. [`NamedBrand`] is for the tests of what names brands.
 
 use std::{
     fmt::Debug,
@@ -9,11 +9,15 @@ use std::{
 };
 
 use crate::{
+    brand::{Brand, Layouts},
     color::Rgb,
     hid::{BoardId, HidAsking, HidBoard, HidBus, HidLink, HidPort, HidTurns, LightHid, SendBy},
     hid_provider::{HidBrand, HidProvider},
+    input::KeyInterface,
     layout::Layout,
-    provider::{DeviceId, DeviceInfo, Provider, ProviderError},
+    provider::{
+        DeviceId, DeviceInfo, LibraryRef, Provider, ProviderError, ProviderFactory, UsbMatch,
+    },
 };
 
 /// Takes one report as the board does: changes `board` where the report changes the keyboard, and gives the input
@@ -489,4 +493,63 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
         stand.unknown,
         "a question changed a keyboard with an unknown firmware"
     );
+}
+
+/// A brand for what only names brands, the window's sentences and the site's list, to show that a new one is followed:
+/// no keyboard, no layout file, and it never loads.
+pub struct NamedBrand {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Its keyboards tell of their keys.
+    pub keys: bool,
+}
+
+impl NamedBrand {
+    /// The brand as the registry would list it, with `folder` for its layout files.
+    pub fn brand(&'static self, folder: &'static str) -> Brand {
+        Brand {
+            id: folder,
+            factory: self,
+            layouts: &NoLayouts,
+        }
+    }
+}
+
+struct NoLayouts;
+
+impl Layouts for NoLayouts {
+    fn get(&self, _: &str) -> Option<Layout> {
+        None
+    }
+
+    fn each(&self, _: &mut dyn FnMut(&Layout)) {}
+}
+
+impl ProviderFactory for NamedBrand {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn usb_matches(&self) -> &'static [UsbMatch] {
+        &[]
+    }
+
+    fn key_interface(&self) -> Option<KeyInterface> {
+        self.keys.then_some(KeyInterface {
+            usage_page: 0xFF00,
+            keys_down: |_, _| None,
+        })
+    }
+
+    fn load(
+        &self,
+        _: Option<&LibraryRef>,
+        _: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError> {
+        Err(ProviderError::NotInstalled)
+    }
 }

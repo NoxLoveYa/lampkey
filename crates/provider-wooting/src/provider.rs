@@ -77,6 +77,10 @@ impl ProviderFactory for WootingFactory {
         "Wooting"
     }
 
+    fn software(&self) -> Option<&'static str> {
+        Some("Wootility")
+    }
+
     fn matrix_size(&self, model: &str) -> Option<(u8, u8)> {
         models::all()
             .iter()

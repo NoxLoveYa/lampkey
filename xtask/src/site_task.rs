@@ -1,6 +1,6 @@
 //! `cargo xtask site`: builds the effects as WebAssembly and gathers what the project site loads
 //! into `site/gen/` (never committed): `effects.wasm`, the keyboard layouts (the generic boards of
-//! `site/layouts` first, then the vendors') with an index, the provider `catalog.json`, and the
+//! `site/layouts` first, then the vendors') with an index, the list of brands `brands.json`, and the
 //! repo's `presets/` folder when it has one, its index with what each preset is made of, and the
 //! list of effects (`site_data.rs`). It also writes the pages of the site, one HTML file per
 //! section of `site/template.html` (`site_pages.rs`), next to the template, and the page with the
@@ -13,6 +13,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+use brands::Brand;
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -37,12 +39,12 @@ pub fn run() -> Res<()> {
     fs::copy(&wasm, gen_dir.join("effects.wasm"))?;
     written.push("effects.wasm".to_string());
     written.extend(copy_layouts(&root, &gen_dir)?);
-    // The supported-hardware list on the page reads the catalog's providers.
-    fs::copy(
-        root.join("catalog").join("catalog.json"),
-        gen_dir.join("catalog.json"),
+    // The brands the page names, in "Which keyboards work?" and over their layouts.
+    fs::write(
+        gen_dir.join("brands.json"),
+        brands_json(brands::BRANDS).to_string(),
     )?;
-    written.push("catalog.json".to_string());
+    written.push("brands.json".to_string());
     copy_dir(
         &presets_source(&root),
         &gen_dir.join("presets"),
@@ -128,6 +130,16 @@ pub(crate) fn build_wasm(root: &Path) -> Res<PathBuf> {
         return Err("cargo build of effects-wasm failed".into());
     }
     wasm.ok_or_else(|| "cargo built no effects_wasm .wasm file".into())
+}
+
+/// `gen/brands.json`: of every registered brand, the folder of its layouts and its name, in the registry's order. Not
+/// the catalog's vendors: a brand without a vendor library has no entry there.
+fn brands_json(brands: &[Brand]) -> serde_json::Value {
+    let list: Vec<_> = brands
+        .iter()
+        .map(|b| serde_json::json!({ "id": b.id, "name": b.factory.name() }))
+        .collect();
+    serde_json::json!({ "brands": list })
 }
 
 /// Folder of the vendor-neutral boards; their ids start with this.
@@ -279,6 +291,25 @@ mod tests {
         sorted.sort();
         assert_eq!(names, sorted);
         assert_eq!(written.len(), layouts.len() + 1);
+    }
+
+    #[test]
+    fn the_brand_list_of_the_site_has_every_registered_brand() {
+        use led_core::testing::NamedBrand;
+        static ACME: NamedBrand = NamedBrand {
+            id: "acme-hid",
+            name: "Acme",
+            keys: false,
+        };
+        let mut all: Vec<Brand> = brands::BRANDS.iter().map(|b| Brand { ..*b }).collect();
+        all.push(ACME.brand("acme"));
+        assert_eq!(
+            brands_json(&all),
+            serde_json::json!({ "brands": [
+                { "id": "wooting", "name": "Wooting" },
+                { "id": "acme", "name": "Acme" },
+            ]})
+        );
     }
 
     #[test]

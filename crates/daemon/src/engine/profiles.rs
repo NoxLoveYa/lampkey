@@ -243,10 +243,13 @@ impl Engine {
     fn tray_model(&self) -> TrayModel {
         let connected = self.devices.iter().find(|d| d.connected());
         let installs = self.tray_installs();
-        // A board that waits for its SDK is the news when no other board works.
-        let mut status = match (connected, self.missing_sdk_status()) {
-            (None, Some(waiting)) => waiting,
-            (device, _) => format!(
+        // A board that waits for its SDK is the news when no other board works, else one that is left alone: it is
+        // there, though no profile is on it.
+        let left = self.devices.iter().find(|d| d.refused());
+        let mut status = match (connected, self.missing_sdk_status(), left) {
+            (None, Some(waiting), _) => waiting,
+            (None, None, Some(left)) => format!("{} \u{b7} Left alone", left.name),
+            (device, ..) => format!(
                 "{} \u{b7} {}",
                 device.map_or("No keyboard", |d| d.name.as_str()),
                 self.profile().name

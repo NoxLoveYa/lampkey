@@ -3,7 +3,7 @@
 // when its question is chosen.
 // The questions are plain <details>, so they work without this file; on a wide window one of them is always open.
 
-import { loadVendors } from '../data.js';
+import { loadBrands } from '../data.js';
 import { motion } from '../motion.js';
 
 const $ = (s) => document.querySelector(s);
@@ -22,7 +22,7 @@ const RIGHT = { yaw: -13, pitch: 46, fov: 28 };
 // By `data-board` of the question. `types`: the keys it presses, which are the lit ones; without them all keys are lit.
 // `ghost`: a reactive answer has nothing lit until a key is pressed, so the board presses keys by itself.
 const BOARDS = {
-  vendors: { view: FRONT, colors: ['#ff8a1f', '#ff2f5e', '#ff8a1f'] }, // the name comes from the provider catalog
+  vendors: { view: FRONT, colors: ['#ff8a1f', '#ff2f5e', '#ff8a1f'] }, // the name comes from the list of brands
   free: { view: { ...FRONT, yaw: 12 }, colors: ['#1fe08a', '#0aa3c2', '#1fe08a'], types: keysOf('free') },
   warning: { view: LEFT, colors: ['#ffb300', '#ff4a1f', '#ffb300'], types: ['MetaLeft'] },
   windows: { view: { ...LEFT, yaw: 11, pitch: 44 }, colors: ['#2f7bff', '#20c8ff', '#2f7bff'], types: ['MetaLeft'] },
@@ -38,7 +38,7 @@ const presetOf = ({ colors, types, ghost }) => JSON.stringify({
   ],
 });
 
-const vendors = loadVendors();
+const vendors = loadBrands().then((brands) => brands.map((b) => b.name));
 const list = $('.faq__list');
 const opened = () => list.querySelector('details[open]');
 
@@ -70,7 +70,7 @@ export function answers() {
   list.addEventListener('toggle', measure, true);
   addEventListener('resize', measure);
   document.fonts.ready.then(measure);
-  // the answer about hardware lists the vendors of the signed provider catalog
+  // the answer about hardware lists the brands the app has
   vendors.then((names) => {
     if (names.length) $('#vendors').textContent = `Supported now: ${names.join(', ')}.`;
     measure();
@@ -93,7 +93,7 @@ export async function questions({ stage, ground }) {
   }));
   vendors.then((names) => {
     if (!names.length) return; // all keys stay lit
-    BOARDS.vendors.types = keysOf(names[0]); // shortcut: one name on the board, take turns when the catalog has several vendors
+    BOARDS.vendors.types = keysOf(names[0]); // shortcut: one name on the board, take turns when there are several brands
     scenes.vendors.set(presetOf(BOARDS.vendors));
   });
 

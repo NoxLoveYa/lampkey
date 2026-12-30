@@ -128,6 +128,11 @@ pub trait ProviderFactory: Sync {
     fn id(&self) -> &'static str;
     /// The brand as a person says it, e.g. `Wooting`: what the model names of its layout files begin with.
     fn name(&self) -> &'static str;
+    /// The brand's own program, by its name, where the profiles its keyboards keep are set: the window names it with
+    /// what a profile has saved. `None`: it says "on the keyboard" and "the keyboard's own software".
+    fn software(&self) -> Option<&'static str> {
+        None
+    }
     /// `(rows, columns)` of the light matrix of a model, by the name its layout files give; `None` when not known.
     /// The contract test of `crates/brands` and `cargo xtask layouts` check the cells of the files against it, and the
     /// test fails for a model with a file and no answer here. A brand without a vendor library answers as its

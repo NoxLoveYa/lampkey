@@ -4,7 +4,7 @@
 mod packed;
 
 pub use led_core::Brand;
-use led_core::Layout;
+use led_core::{Layout, provider::ProviderFactory};
 use packed::PackedLayouts;
 pub use packed::files;
 
@@ -38,6 +38,21 @@ pub fn layout(id: &str) -> Option<Layout> {
     }
     let (folder, _) = id.split_once('/')?;
     BRANDS.iter().find(|b| b.id == folder)?.layout(id)
+}
+
+/// The factory with this id ([`led_core::provider::ProviderFactory::id`]), as a listed board names its brand.
+pub fn factory(id: &str) -> Option<&'static dyn ProviderFactory> {
+    BRANDS.iter().map(|b| b.factory).find(|f| f.id() == id)
+}
+
+/// `brands` as the choice a sentence offers: "Wooting", "Wooting or Acme", "Wooting, Acme or Zed".
+pub fn any_of<'a>(brands: impl IntoIterator<Item = &'a Brand>) -> String {
+    let mut names: Vec<_> = brands.into_iter().map(|b| b.factory.name()).collect();
+    match names.pop() {
+        Some(last) if names.is_empty() => last.to_owned(),
+        Some(last) => format!("{} or {last}", names.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// A model name without its maker, as a person says it: "60HE+" for "Wooting 60HE+".
