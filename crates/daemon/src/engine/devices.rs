@@ -10,7 +10,7 @@ use led_core::{
     switches::{Correction, SwitchSetting},
 };
 
-use super::{Slot, calibration::Calibration, layout_check::Check, legends::Labels};
+use super::{Slot, calibration::Calibration, layout_check::Check};
 
 pub struct Device {
     pub id: DeviceId,
@@ -27,11 +27,6 @@ pub struct Device {
     pub published: Option<DeviceEntry>,
     /// The SDK a placeholder waits for, from the catalog.
     pub offer: Option<SdkOffer>,
-    /// What its keys are labelled with in the window, where that is not what their caps say.
-    pub legends: Labels,
-    /// The same while `Fn` is held.
-    pub fn_legends: Labels,
-    pub fn_held: bool,
     /// When a scene's frame last went to the board, and whether the sleep mode's light was on its way with it.
     /// Kept here, as a changed look makes its scene anew.
     pub wrote: Option<(Instant, bool)>,
@@ -99,11 +94,6 @@ impl Device {
             caps: self.live.as_ref().map(|l| l.info.caps),
             sdk_offer: self.offer.clone().map(Box::new),
             switch: self.live.as_ref().and_then(|l| l.switch.clone()),
-            legends: if self.fn_held {
-                self.fn_legends.clone()
-            } else {
-                self.legends.clone()
-            },
         }
     }
 
@@ -337,9 +327,6 @@ fn upsert(
                 placeholder: false,
                 published: existing.and_then(|i| devices[i].published.take()),
                 offer: None,
-                legends: Labels::new(),
-                fn_legends: Labels::new(),
-                fn_held: false,
                 wrote: None,
             };
             match existing {
@@ -402,9 +389,6 @@ fn upsert(
             placeholder: false,
             published: None,
             offer: None,
-            legends: Labels::new(),
-            fn_legends: Labels::new(),
-            fn_held: false,
             wrote: None,
         }),
     }

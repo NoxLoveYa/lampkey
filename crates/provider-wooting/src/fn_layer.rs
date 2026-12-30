@@ -14,6 +14,7 @@ pub const FN_INTERFACE: FnInterface = FnInterface {
     hid: crate::vendor_hid::HID,
     read,
     read_keys,
+    read_profile,
 };
 
 const MAGIC: [u8; 2] = [0xD1, 0xDA];
@@ -76,7 +77,7 @@ fn of_the_active_profile<T>(
 
 /// Reads what the keys of the active profile do, without `Fn` and with it.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
-    of_the_active_profile(port, |port, (profile, _)| {
+    of_the_active_profile(port, |port, (profile, number)| {
         for form in FORMS {
             let Some(mut rows) = layer(port, form, profile, 0)? else {
                 continue;
@@ -90,12 +91,18 @@ fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
             }
             let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
             return Ok(KeySetup {
+                profile: number,
                 keys: uses(&rows),
                 with_fn: uses(&with_fn),
             });
         }
         Err(io::ErrorKind::Unsupported.into())
     })
+}
+
+/// Which profile the board is on, with the mark of one linked to a program.
+fn read_profile(port: &mut dyn HidPort) -> io::Result<u32> {
+    active_profile(port).map(|(_, number)| number)
 }
 
 /// A part of the layer that could not be read counts as one the board does not give: what the other part tells is
@@ -352,12 +359,17 @@ fn use_of(binding: Binding) -> FnUse {
     }
 }
 
-/// What goes on the cap of a key with this binding.
+/// What goes on the cap of a key with this binding. `None`: nothing of its own.
 fn key_use(binding: Binding) -> Option<KeyUse> {
-    let [kind, low, high, text @ ..] = binding.to_le_bytes();
+    if binding == 0 {
+        return None;
+    }
+    let [kind, low, high, ..] = binding.to_le_bytes();
     let name = match kind {
-        // With modifiers it is a shortcut, for which a cap has no room.
-        KEY if low != 0 && high == 0 => return Some(KeyUse::Key(low)),
+        // With modifiers it is a shortcut: the cap has no room for it, and the key's own name would be wrong.
+        KEY if high != 0 => "Combo",
+        KEY if low == 0 => "Off",
+        KEY => return Some(KeyUse::Key(low)),
         CONSUMER => match u16::from_le_bytes([low, high]) {
             0xB5 => "Next",
             0xB6 => "Prev",
@@ -366,7 +378,7 @@ fn key_use(binding: Binding) -> Option<KeyUse> {
             0xE2 => "Mute",
             0xE9 => "Vol+",
             0xEA => "Vol-",
-            _ => return None,
+            _ => "Media",
         },
         BOARD => match low {
             1 => "Bri+",
@@ -381,18 +393,14 @@ fn key_use(binding: Binding) -> Option<KeyUse> {
             12 => "Fn2",
             13 => "Fn3",
             14 => "Cycle",
-            _ => return None,
+            _ => "?",
         },
-        TEXT => {
-            let mut bytes = vec![low, high];
-            bytes.extend(text);
-            let text = String::from_utf8(bytes).ok()?;
-            let text = text.trim_end_matches('\0');
-            return (!text.is_empty()).then(|| KeyUse::Named(text.to_owned()));
-        }
-        _ => return None,
+        MOUSE => "Mouse",
+        // The rest of the binding is the user's text: it is not read.
+        TEXT => "Text",
+        _ => "?",
     };
-    Some(KeyUse::Named(name.to_owned()))
+    Some(KeyUse::Named(name))
 }
 
 /// The newer form: a protobuf message of rows (field 1), each with its bindings (field 1).
@@ -709,7 +717,7 @@ mod tests {
                 3 | 1 << 16,
                 &new_form(&[&[0x3A01, 0x0604]]),
             );
-        let named = |name: &str| KeyUse::Named(name.into());
+        let named = KeyUse::Named;
         let setup = read_keys(&mut board).unwrap();
         assert_eq!(
             setup.keys,
@@ -717,8 +725,11 @@ mod tests {
                 ((0, 0), KeyUse::Key(0x52)),
                 ((1, 0), KeyUse::Key(0x65)),
                 ((1, 1), named("Fn")),
+                ((1, 2), named("Combo")),
             ]
         );
+        // The number that tells a changed profile is the same however it is asked for.
+        assert_eq!(read_profile(&mut board).unwrap(), setup.profile);
         assert_eq!(
             setup.with_fn,
             [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
@@ -731,10 +742,21 @@ mod tests {
         let setup = read_keys(&mut board).unwrap();
         assert_eq!(setup.keys, [((0, 0), KeyUse::Key(4))]);
         assert!(read_keys(&mut Board::default()).is_err());
-        assert_eq!(key_use(0xE903), Some(named("Vol+")));
+    }
+
+    #[test]
+    fn a_cap_never_says_what_text_a_key_types_nor_the_key_under_a_shortcut() {
+        let named = |name| Some(KeyUse::Named(name));
+        // A key that types "hunter2".
+        let text = u64::from_le_bytes(*b"\x07hunter2");
+        assert_eq!(key_use(text), named("Text"));
+        // Shift + Insert, a key bound to no key, and one of a kind that is not known.
+        assert_eq!(key_use(0x02_4901), named("Combo"));
+        assert_eq!(key_use(0x0001), named("Off"));
+        assert_eq!(key_use(0x1234_5608), named("?"));
+        assert_eq!(key_use(0x2E_0203), named("Media"));
+        // Bound to nothing of its own: the layer below holds.
         assert_eq!(key_use(0), None);
-        let heart = u64::from_le_bytes([7, 0xE2, 0x9D, 0xA4, 0xEF, 0xB8, 0x8F, 0]);
-        assert_eq!(key_use(heart), Some(named("\u{2764}\u{fe0f}")));
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.

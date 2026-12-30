@@ -1,5 +1,7 @@
 //! One keyboard as a picture, with its light on the page around it.
 
+use std::collections::BTreeMap;
+
 use led_core::{KeyId, Layout, Rgb};
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
@@ -79,6 +81,8 @@ pub struct Board {
     caps: Vec<Cap>,
     /// Per cap, the pixels of its legend with their strength.
     legends: Vec<Vec<(u32, u16)>>,
+    /// What the legends show in place of what stands on the caps.
+    labels: BTreeMap<KeyId, String>,
     marks: Marks,
     /// Per key of the layout: `marks` holds it down.
     held: Vec<bool>,
@@ -107,17 +111,8 @@ impl Board {
             let b = c.shape.bounds();
             b.x1 > 0 && b.y1 > 0 && b.x0 < w && b.y0 < h
         });
-        let mut typesetter = Typesetter::new();
-        let legends = caps
-            .iter()
-            .map(|cap| {
-                if style.legends && place.unit >= LEGENDS_FROM {
-                    legend(&mut typesetter, cap, &place)
-                } else {
-                    Vec::new()
-                }
-            })
-            .collect();
+        let labels = BTreeMap::new();
+        let legends = legends(layout, &caps, &labels, style, &place);
         let buffer = || SharedPixelBuffer::new(place.width, place.height);
         Self {
             layout: layout.clone(),
@@ -129,6 +124,7 @@ impl Board {
             case: Case::new(layout.size, &place, material, &caps),
             caps,
             legends,
+            labels,
             marks: Marks::default(),
             held: vec![false; layout.keys.len()],
             parts: Vec::new(),
@@ -143,6 +139,16 @@ impl Board {
 
     pub fn place(&self) -> Place {
         self.place
+    }
+
+    /// Writes `labels` on their keys in place of what stands on the caps, and on the others that again: the layout
+    /// stays as it is. The next [`Board::draw`] shows them.
+    pub fn set_labels(&mut self, labels: &BTreeMap<KeyId, String>) {
+        if self.labels != *labels {
+            self.labels.clone_from(labels);
+            self.legends = legends(&self.layout, &self.caps, labels, self.style, &self.place);
+            self.shown = None;
+        }
     }
 
     /// Marks keys. The next [`Board::draw`] shows them.
@@ -243,17 +249,48 @@ fn along(parts: &[(f32, [f32; 3])], x: f32) -> [f32; 3] {
     }
 }
 
-fn legend(typesetter: &mut Typesetter, cap: &Cap, place: &Place) -> Vec<(u32, u16)> {
+/// A label shrinks into its cap down to this size, in key units, then it is cut.
+const SMALLEST_LABEL: f32 = 0.16;
+
+/// The legend of every cap: its own, or the one of `labels` for its key. A space bar has none of its own, and all
+/// its lights are one key.
+fn legends(
+    layout: &Layout,
+    caps: &[Cap],
+    labels: &BTreeMap<KeyId, String>,
+    style: Style,
+    place: &Place,
+) -> Vec<Vec<(u32, u16)>> {
+    if !style.legends || place.unit < LEGENDS_FROM {
+        return vec![Vec::new(); caps.len()];
+    }
+    let mut typesetter = Typesetter::new();
+    let floor = SMALLEST_LABEL * place.unit as f32;
+    let print = |cap: &Cap| match labels.get(&layout.keys[cap.parts[0].0].id) {
+        Some(label) => legend(&mut typesetter, label, floor, cap, place),
+        // What the layouts have on their caps is short enough to shrink as far as it must.
+        None => legend(&mut typesetter, &cap.label, 0.0, cap, place),
+    };
+    caps.iter().map(print).collect()
+}
+
+fn legend(
+    typesetter: &mut Typesetter,
+    text: &str,
+    floor: f32,
+    cap: &Cap,
+    place: &Place,
+) -> Vec<(u32, u16)> {
     let unit = place.unit as f32;
     let (middle, width) = legend_place(&cap.shape, unit);
-    let (size, weight) = if cap.label.chars().count() > 1 {
+    let (size, weight) = if text.chars().count() > 1 {
         (0.215, 500.0)
     } else {
         (0.27, 600.0)
     };
     let room = width - 0.08 * unit;
     typesetter
-        .mask(&cap.label, size * unit, weight, room, middle)
+        .mask(text, (size * unit, floor), weight, room, middle)
         .into_iter()
         .filter(|&(x, y, _)| {
             (0..place.width as i32).contains(&x) && (0..place.height as i32).contains(&y)
@@ -323,6 +360,18 @@ mod tests {
         assert_ne!(pixels(&b.draw(&red)), kept);
         b.set_marks(Marks::default());
         assert_eq!(pixels(&b.draw(&red)), kept);
+    }
+
+    #[test]
+    fn a_label_stands_for_the_caps_own_until_it_goes_also_on_a_bar_of_several_lights() {
+        let mut b = board(Style::stage(true, 1.0));
+        let own = pixels(&b.draw(&[]));
+        for key in [KeyId::CapsLock, KeyId::SpaceLed(1)] {
+            b.set_labels(&BTreeMap::from([(key, "Mute".to_owned())]));
+            assert!(pixels(&b.draw(&[])) != own, "{key}");
+        }
+        b.set_labels(&BTreeMap::new());
+        assert!(pixels(&b.draw(&[])) == own);
     }
 
     #[test]

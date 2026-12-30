@@ -52,16 +52,19 @@ pub type FnLayer = Vec<((u8, u8), FnLight)>;
 pub enum KeyUse {
     /// The key of the HID keyboard page with this usage.
     Key(u8),
-    /// Something else, with a short name for it.
-    Named(String),
+    /// Something else, with a short, fixed name for it: nothing of what a key is bound to is kept as text.
+    Named(&'static str),
 }
 
-/// The keys as the user has set them, by matrix cell. One that does nothing, or what has no short name, is left out.
+/// The keys as the user has set them, by matrix cell. One that is bound to nothing of its own, which leaves it as it is
+/// on the layer below, is left out.
 pub type KeyMap = Vec<((u8, u8), KeyUse)>;
 
 /// What the keys of a board do in the profile it is on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeySetup {
+    /// The active profile, as `FnInterface::read_profile` gives it.
+    pub profile: u32,
     pub keys: KeyMap,
     /// What they do while `Fn` is held; one that is not here does what it does without.
     pub with_fn: KeyMap,
@@ -145,4 +148,6 @@ pub struct FnInterface {
     pub hid: VendorHid,
     pub read: fn(&mut dyn HidPort) -> io::Result<FnLayer>,
     pub read_keys: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
+    /// Which profile is the active one: a number that is another for another profile.
+    pub read_profile: fn(&mut dyn HidPort) -> io::Result<u32>,
 }

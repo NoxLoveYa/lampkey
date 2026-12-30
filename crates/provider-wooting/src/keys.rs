@@ -36,21 +36,16 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     let at = |e: &[u8; 4]| (e[0] >> 5, e[0] & 0x1F);
     let space = |e: &[u8; 4]| (e[2] >> 2) & 0x0F;
     for e in listed.clone() {
-        match space(e) {
-            0 => keys.remove(e[1]),
-            FN_SPACE if e[1] == FN_CODE => keys.remove(Usages::FN),
-            _ => {}
+        if space(e) == FN_SPACE && e[1] == FN_CODE {
+            keys.fn_held = false;
         }
-        keys.cells.remove(at(e));
+        keys.release(at(e));
         keys.locks.remove(at(e));
     }
     for e in listed.filter(|e| e[2] & 0x01 != 0) {
         match space(e) {
-            0 => {
-                keys.insert(e[1]);
-                keys.cells.insert(at(e));
-            }
-            FN_SPACE if e[1] == FN_CODE => keys.insert(Usages::FN),
+            0 => keys.press(at(e), e[1]),
+            FN_SPACE if e[1] == FN_CODE => keys.fn_held = true,
             FN_SPACE if e[1] == LOCK_CODE => keys.locks.insert(at(e)),
             _ => {}
         }
@@ -66,12 +61,13 @@ mod tests {
     const SPACE: u8 = 0x2C;
     const ACTUATED: u8 = 0x01;
 
-    /// A report as `ReadFile` gives it: id 0, then `(usage, flags, travel)` entries, zero filled.
+    /// A report as `ReadFile` gives it: id 0, then `(usage, flags, travel)` entries, zero filled. Each key sits at
+    /// the place that has the number of its usage.
     fn report(entries: &[(u8, u8, u8)]) -> [u8; 65] {
         let mut out = [0; 65];
         let slots = out[1..].as_chunks_mut::<4>().0;
         for (slot, &(usage, flags, travel)) in slots.iter_mut().zip(entries) {
-            *slot = [0x42, usage, flags, travel];
+            *slot = [usage, usage, flags, travel];
         }
         out
     }
@@ -132,7 +128,10 @@ mod tests {
         let held = |keys: Usages| keys.locks.iter().collect::<Vec<_>>();
         let one = after(&entries(&[(0xA1, ACTUATED)]), Usages::default());
         assert_eq!(held(one), [(5, 1)]);
-        assert!(list(one).is_empty() && one.cells.is_empty(), "it is no key");
+        assert!(
+            list(one).is_empty() && one.cells().is_empty(),
+            "it is no key"
+        );
         // In either order in the report.
         let two = after(&entries(&[(0x43, ACTUATED), (0xA1, ACTUATED)]), one);
         assert_eq!(held(two), [(2, 3), (5, 1)]);
@@ -148,10 +147,16 @@ mod tests {
 
     #[test]
     fn a_plain_key_tells_its_place() {
-        // `report` puts every entry at row 2, column 2.
-        let keys = after(&report(&[(W, ACTUATED, 200)]), Usages::default());
-        assert_eq!(keys.cells.iter().collect::<Vec<_>>(), [(2, 2)]);
-        assert!(after(&report(&[(W, 0, 10)]), keys).cells.is_empty());
+        // Row 5 in the upper 3 bits, column 1 in the lower 5.
+        let mut held = report(&[(W, ACTUATED, 200)]);
+        held[1] = 0xA1;
+        let keys = after(&held, Usages::default());
+        assert_eq!(keys.cells().iter().collect::<Vec<_>>(), [(5, 1)]);
+        // The same place types something else now, as with another profile: up, then down.
+        held[2] = SPACE;
+        let other = after(&held, keys);
+        let changes: Vec<_> = keys.changes(other).collect();
+        assert_eq!(changes, [((5, 1), W, false), ((5, 1), SPACE, true)]);
     }
 
     #[test]
@@ -160,8 +165,9 @@ mod tests {
         let full = after(&report(&[(W, ACTUATED | 0b1100_0000, 255)]), half);
         assert_eq!(half.changes(full).count(), 0);
         let none = Usages::default();
-        assert_eq!(none.changes(half).collect::<Vec<_>>(), [(W, true)]);
-        assert_eq!(half.changes(none).collect::<Vec<_>>(), [(W, false)]);
+        let changed = |a: Usages, b| a.changes(b).map(|c| (c.1, c.2)).collect::<Vec<_>>();
+        assert_eq!(changed(none, half), [(W, true)]);
+        assert_eq!(changed(half, none), [(W, false)]);
     }
 
     #[test]
@@ -198,7 +204,7 @@ mod tests {
         }
         let mut long = [0; 73];
         long[..65].copy_from_slice(&whole);
-        long[65..69].copy_from_slice(&[0x42, SPACE, ACTUATED, 200]);
+        long[65..69].copy_from_slice(&[SPACE, SPACE, ACTUATED, 200]);
         assert_eq!(down(&long), [W]);
     }
 }

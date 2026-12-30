@@ -3,9 +3,9 @@
 //!
 //! The interface is opened to read only and shared, so the vendor's own programs keep working, and **nothing is ever
 //! written to it** (`vendor_ask` asks its questions on another one). One thread per open board waits for reports (no
-//! polling: it sleeps while no key moves) and passes on only the keys that went down or up, and, while the owner wants
-//! them, the places where the key lock or a plain key was newly pressed. A change its owner could not take is told
-//! again until it is.
+//! polling: it sleeps while no key moves) and passes on only the keys that went down or up, each with its matrix place,
+//! and, while the owner wants them, the places where the key lock or a plain key was newly pressed. A change its owner
+//! could not take is told again until it is.
 //!
 //! The reader asks, as soon as it has a report with a change, whether its owner may use it: one made at a UAC prompt
 //! or a lock screen must not be handled later, when the user is back. A reader that was told no is done.
@@ -293,10 +293,9 @@ pub(crate) mod imp {
     /// What a reader tells its owner, on the reader's thread. The owner answers whether it took it.
     #[derive(Debug, Clone, Copy)]
     pub enum Report {
-        Key {
-            usage: u8,
-            down: bool,
-        },
+        /// A plain key at the matrix place `at` went down or up; the usage [`Usages::FN`] is `Fn`, which has no place
+        /// here.
+        Key { usage: u8, at: (u8, u8), down: bool },
         /// A press that says something of the board's key lock, and the [`LockRound`] it was made in.
         Board(Stroke, u32),
         /// The read failed with this OS error; the thread ends.
@@ -769,15 +768,22 @@ pub(crate) mod imp {
         wanted: Option<u32>,
         report: &impl Fn(Report) -> bool,
     ) -> bool {
-        for (usage, down) in told.changes(now) {
-            if !report(Report::Key { usage, down }) {
+        for (at, usage, down) in told.changes(now) {
+            if !report(Report::Key { usage, at, down }) {
                 return false;
             }
             if down {
-                told.insert(usage);
+                told.press(at, usage);
             } else {
-                told.remove(usage);
+                told.release(at);
             }
+        }
+        if told.fn_held != now.fn_held {
+            let (usage, at, down) = (Usages::FN, (0, 0), now.fn_held);
+            if !report(Report::Key { usage, at, down }) {
+                return false;
+            }
+            told.fn_held = down;
         }
         if wanted != Some(untold.round) {
             *untold = Untold::default();
@@ -812,15 +818,19 @@ pub(crate) mod imp {
         keys_down: fn(&[u8], Usages) -> Option<Usages>,
     ) -> (bool, bool, bool) {
         let mut all = Usages::default();
-        (0..=u8::MAX).for_each(|usage| all.insert(usage));
-        (0..8).for_each(|row| (0..32).for_each(|col| all.locks.insert((row, col))));
-        let Some(mut after) = keys_down(report, all) else {
+        all.fn_held = true;
+        for at in (0..8).flat_map(|row| (0..32).map(move |col| (row, col))) {
+            all.press(at, 1);
+            all.locks.insert(at);
+        }
+        let Some(after) = keys_down(report, all) else {
             return (false, false, false);
         };
-        let fn_up = !after.contains(Usages::FN);
-        after.remove(Usages::FN);
-        let keys_up = after.changes(Usages::default()).next().is_none();
-        (keys_up, fn_up, after.locks.is_empty())
+        (
+            after.cells().is_empty(),
+            !after.fn_held,
+            after.locks.is_empty(),
+        )
     }
 
     /// Reads until `stop` is signalled, a change is not `allowed` or a read fails.
@@ -912,19 +922,14 @@ pub(crate) mod imp {
                 locks_ready |= locks_up;
             }
             // A held `Fn` that nobody wants is no key: it is told to none and wakes nothing.
-            let fn_held =
-                fn_ready && keys.contains(Usages::FN) && wanted.fn_held.load(Ordering::SeqCst);
+            let fn_held = fn_ready && keys.fn_held && wanted.fn_held.load(Ordering::SeqCst);
             if !keys_ready {
                 // The lock keys held are still noted, or letting `Fn` go would make one look like a plain key.
                 let locks = keys.locks;
                 keys = Usages::default();
                 keys.locks = locks;
             }
-            if fn_held {
-                keys.insert(Usages::FN);
-            } else {
-                keys.remove(Usages::FN);
-            }
+            keys.fn_held = fn_held;
             let pressed = round.get().map(|round| {
                 let turns = if locks_ready {
                     keys.locks.minus(last.locks)
@@ -932,12 +937,13 @@ pub(crate) mod imp {
                     Cells::default()
                 };
                 // The lock's own key, still down once `Fn` was let go, is no new press.
-                let typed = keys.cells.minus(last.cells).minus(last.locks);
+                let typed = keys.cells().minus(last.cells()).minus(last.locks);
                 (round, turns, typed)
             });
             // Asked now, not only when it is handled. Reports that change nothing are never used, so for them (a
             // key's travel, many times a second) Windows is not asked.
             let used = last.changes(keys).next().is_some()
+                || last.fn_held != keys.fn_held
                 || pressed.is_some_and(|(_, turns, typed)| !turns.union(typed).is_empty());
             if used && !allowed() {
                 return Ok(End::Refused);
@@ -975,12 +981,19 @@ pub(crate) mod imp {
             wanted
         }
 
+        /// The key with `usage` is down, at the place that has its number; `Fn` has none.
+        fn put(keys: &mut Usages, usage: u8) {
+            if usage == Usages::FN {
+                keys.fn_held = true;
+            } else if usage != 0 {
+                keys.press((usage >> 5, usage & 0x1F), usage);
+            }
+        }
+
         /// Byte 1 is the usage that is down, 0 for none.
         pub(crate) fn one_key(report: &[u8], _: Usages) -> Option<Usages> {
             let mut keys = Usages::default();
-            if report[1] != 0 {
-                keys.insert(report[1]);
-            }
+            put(&mut keys, report[1]);
             Some(keys)
         }
 
@@ -1021,12 +1034,11 @@ pub(crate) mod imp {
                     one_key,
                     || true,
                     wanted(),
-                    move |r| {
-                        tx.send(match r {
-                            Report::Key { usage, down } => Some((usage, down)),
-                            Report::Board(..) | Report::Lost(_) | Report::Refused => None,
-                        })
-                        .is_ok()
+                    move |r| match r {
+                        Report::Key { usage, down, .. } => tx.send(Some((usage, down))).is_ok(),
+                        // That a plain key typed at its place, for the key locks.
+                        Report::Board(..) => true,
+                        Report::Lost(_) | Report::Refused => tx.send(None).is_ok(),
                     },
                 )
                 .unwrap();
@@ -1063,7 +1075,9 @@ pub(crate) mod imp {
                 wanted(),
                 move |r| {
                     let (told, tries) = match r {
-                        Report::Key { usage, down: true } => return tx.send(Some(usage)).is_ok(),
+                        Report::Key {
+                            usage, down: true, ..
+                        } => return tx.send(Some(usage)).is_ok(),
                         Report::Key { .. } => (Some(0), &releases),
                         Report::Board(..) => return true,
                         Report::Lost(_) | Report::Refused => (None, &losses),
@@ -1081,15 +1095,18 @@ pub(crate) mod imp {
             assert_eq!(rx.recv_timeout(wait), Ok(None), "the loss");
         }
 
+        /// Where the keys of [`lock_keys`] sit that no lock is about.
+        const ELSEWHERE: (u8, u8) = (7, 31);
+
         /// Byte 1 holds the lock keys down, one bit for each of the places `(0, 0)` to `(0, 7)`; a usage in byte 0.
-        /// The plain key with usage 1 sits at `(0, 0)`, the one with usage 2 at `(0, 1)`, the others nowhere.
+        /// The plain key with usage 1 sits at `(0, 0)`, the one with usage 2 at `(0, 1)`, the others at
+        /// [`ELSEWHERE`].
         fn lock_keys(report: &[u8], _: Usages) -> Option<Usages> {
             let mut keys = Usages::default();
-            if report[0] != 0 {
-                keys.insert(report[0]);
-            }
-            if matches!(report[0], 1 | 2) {
-                keys.cells.insert((0, report[0] - 1));
+            match report[0] {
+                0 => {}
+                usage @ (1 | 2) => keys.press((0, usage - 1), usage),
+                usage => keys.press(ELSEWHERE, usage),
             }
             (0..8)
                 .filter(|col| report[1] & (1 << col) != 0)
@@ -1113,10 +1130,11 @@ pub(crate) mod imp {
                 || true,
                 wanted(),
                 move |r| match r {
+                    Report::Board(Stroke::Typed(ELSEWHERE), _) => true,
                     Report::Board(stroke, _) => {
                         taken.load(Ordering::SeqCst) && tx.send(Ok(stroke)).is_ok()
                     }
-                    Report::Key { usage, down } => tx.send(Err((usage, down))).is_ok(),
+                    Report::Key { usage, down, .. } => tx.send(Err((usage, down))).is_ok(),
                     Report::Lost(_) | Report::Refused => true,
                 },
             )
@@ -1165,7 +1183,7 @@ pub(crate) mod imp {
                 wanted.clone(),
                 move |r| match r {
                     Report::Board(stroke, _) => tx.send(Ok(stroke)).is_ok(),
-                    Report::Key { usage, down } => tx.send(Err((usage, down))).is_ok(),
+                    Report::Key { usage, down, .. } => tx.send(Err((usage, down))).is_ok(),
                     Report::Lost(_) | Report::Refused => true,
                 },
             )
@@ -1198,19 +1216,14 @@ pub(crate) mod imp {
             } else {
                 Usages::default()
             };
-            if report[1] != 0 {
-                keys.insert(report[1]);
-            }
+            put(&mut keys, report[1]);
             Some(keys)
         }
 
         /// Bytes 0 and 1 are the usages down, 0 for none.
         fn two_keys(report: &[u8], _: Usages) -> Option<Usages> {
             let mut keys = Usages::default();
-            report[..2]
-                .iter()
-                .filter(|&&usage| usage != 0)
-                .for_each(|&usage| keys.insert(usage));
+            report[..2].iter().for_each(|&usage| put(&mut keys, usage));
             Some(keys)
         }
 
@@ -1227,7 +1240,7 @@ pub(crate) mod imp {
                 || true,
                 wanted,
                 move |r| match r {
-                    Report::Key { usage, down } => tx.send((usage, down)).is_ok(),
+                    Report::Key { usage, down, .. } => tx.send((usage, down)).is_ok(),
                     Report::Board(..) | Report::Lost(_) | Report::Refused => true,
                 },
             )
@@ -1255,7 +1268,7 @@ pub(crate) mod imp {
                 || true,
                 wanted(),
                 move |r| match r {
-                    Report::Key { usage, down } => tx.send((usage, down)).is_ok(),
+                    Report::Key { usage, down, .. } => tx.send((usage, down)).is_ok(),
                     Report::Board(..) | Report::Lost(_) | Report::Refused => true,
                 },
             )

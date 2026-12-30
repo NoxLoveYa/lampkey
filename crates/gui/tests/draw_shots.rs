@@ -8,6 +8,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeMap,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -413,6 +414,68 @@ fn stage_shots() {
         hero.show(&[]);
         hero.screen.save(&format!("marks-off-{theme}"));
         assert_eq!(hero.dark, dark);
+    }
+}
+
+/// The keys of a board as they are labelled when the user has set them to something else.
+#[test]
+fn label_shots() {
+    off_screen();
+    let labels = |keys: &[(KeyId, &str)]| -> BTreeMap<KeyId, String> {
+        keys.iter()
+            .map(|&(id, text)| (id, text.to_owned()))
+            .collect()
+    };
+    let common = [
+        (KeyId::Escape, "`"),
+        (KeyId::Digit1, "F1"),
+        (KeyId::Digit2, "F12"),
+        (KeyId::KeyQ, "Prev"),
+        (KeyId::KeyW, "\u{2191}"),
+        (KeyId::KeyE, "Next"),
+        (KeyId::KeyR, "Vol+"),
+        (KeyId::KeyT, "Media"),
+        (KeyId::KeyY, "Mouse"),
+        (KeyId::KeyU, "Combo"),
+        (KeyId::KeyI, "PgUp"),
+        (KeyId::KeyO, "Text"),
+        (KeyId::KeyP, "Cycle"),
+        (KeyId::CapsLock, "Ctrl"),
+        (KeyId::KeyA, "\u{2190}"),
+        (KeyId::KeyS, "\u{2193}"),
+        (KeyId::KeyD, "\u{2192}"),
+        (KeyId::KeyF, "Mode"),
+        (KeyId::KeyG, "?"),
+        (KeyId::KeyH, "Off"),
+        (KeyId::KeyJ, "Shift"),
+        (KeyId::KeyK, "Home"),
+        (KeyId::KeyL, "Bri-"),
+        (KeyId::Enter, "Space"),
+    ];
+    let lit = [1, 2, 4, 5].map(|n| (KeyId::SpaceLed(n), "Enter"));
+    let split = [
+        (KeyId::SpaceLeft, "Bksp"),
+        (KeyId::Vendor1, "Lock"),
+        (KeyId::SpaceRight, "Fn"),
+    ];
+    let boards = [
+        ("60he", "60he-plus-ansi", lit.to_vec()),
+        ("split", "60he-v2-ansi-split", split.to_vec()),
+    ];
+    for (name, file, bar) in &boards {
+        for (dark, scale, percent) in [(true, 1.0, 100), (false, 1.5, 150)] {
+            let theme = if dark { "dark" } else { "light" };
+            let mut hero = Hero::new(layout(file), dark, (1100, 700), scale);
+            let look = colors(
+                &hero.layout,
+                &gradient(&[0xff9fd0, 0x90d4ff, 0xff70b5]),
+                2000,
+            );
+            hero.board.set_labels(&labels(&[&common[..], bar].concat()));
+            hero.show(&look);
+            hero.screen
+                .save(&format!("labels-{name}-{theme}-{percent}"));
+        }
     }
 }
 

@@ -58,14 +58,49 @@ impl Cells {
     }
 }
 
-/// Keys as USB HID usages of the keyboard page, one bit each.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What a keyboard's own interface says is down, key by key at its matrix place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Usages {
-    bits: [u64; 4],
-    /// Where the keys that are down sit.
-    pub cells: Cells,
+    /// The usage of the HID keyboard page that each place types while it is down, 0 for none; at `row << 5 | col`.
+    at: [u8; 256],
+    /// Whether `Fn` is held.
+    pub fn_held: bool,
     /// The places of the held keys that turn the key there off, or on again (a keyboard's own key lock).
     pub locks: Cells,
+}
+
+impl Default for Usages {
+    fn default() -> Self {
+        Self {
+            at: [0; 256],
+            fn_held: false,
+            locks: Cells::default(),
+        }
+    }
+}
+
+/// Where a key was pressed, as the keyboard's own interface tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Place {
+    /// Which reader of an interface told of it: it tells two boards of one model apart.
+    pub reader: u32,
+    /// The USB vendor and product ids Windows names the board by.
+    pub board: (u16, u16),
+    /// The matrix place, `(row, col)`.
+    pub cell: (u8, u8),
+}
+
+/// One press as it is held: what it types and, when its board told it, where it was made. Its release is equal to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct KeyPress {
+    pub key: KeyId,
+    pub at: Option<Place>,
+}
+
+impl From<KeyId> for KeyPress {
+    fn from(key: KeyId) -> Self {
+        Self { key, at: None }
+    }
 }
 
 /// What is told of the keyboards themselves.
@@ -93,23 +128,52 @@ impl Usages {
     /// Stands for a held `Fn`, which is no usage of the keyboard page (this one is reserved there).
     pub const FN: u8 = 0xFF;
 
-    pub fn insert(&mut self, usage: u8) {
-        self.bits[usize::from(usage / 64)] |= 1 << (usage % 64);
+    fn index((row, col): (u8, u8)) -> Option<usize> {
+        (row < 8 && col < 32).then(|| usize::from(row) << 5 | usize::from(col))
     }
 
-    pub fn remove(&mut self, usage: u8) {
-        self.bits[usize::from(usage / 64)] &= !(1 << (usage % 64));
+    fn place(index: usize) -> (u8, u8) {
+        ((index >> 5) as u8, (index & 0x1F) as u8)
     }
 
+    /// The key at `cell` is down and types `usage`. A place outside the matrix of a report is ignored.
+    pub fn press(&mut self, cell: (u8, u8), usage: u8) {
+        if let Some(i) = Self::index(cell) {
+            self.at[i] = usage;
+        }
+    }
+
+    pub fn release(&mut self, cell: (u8, u8)) {
+        self.press(cell, 0);
+    }
+
+    /// Whether some key that types `usage` is down; for [`Self::FN`], whether `Fn` is held.
     pub fn contains(&self, usage: u8) -> bool {
-        self.bits[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
+        if usage == Self::FN {
+            self.fn_held
+        } else {
+            usage != 0 && self.at.contains(&usage)
+        }
     }
 
-    /// What differs in `now`: `(usage, down)` for each key that went down or up. Places and locks are not among them.
-    pub fn changes(self, now: Self) -> impl Iterator<Item = (u8, bool)> {
-        (0..=u8::MAX)
-            .filter(move |&u| self.contains(u) != now.contains(u))
-            .map(move |u| (u, now.contains(u)))
+    /// The places of the plain keys that are down.
+    pub fn cells(&self) -> Cells {
+        let mut cells = Cells::default();
+        let down = self.at.iter().enumerate().filter(|&(_, &u)| u != 0);
+        down.for_each(|(i, _)| cells.insert(Self::place(i)));
+        cells
+    }
+
+    /// What differs among the plain keys in `now`: `(place, usage, down)`. A place that types something else now goes
+    /// up first, then down.
+    pub fn changes(self, now: Self) -> impl Iterator<Item = ((u8, u8), u8, bool)> {
+        (0..256usize)
+            .filter(move |&i| self.at[i] != now.at[i])
+            .flat_map(move |i| {
+                let up = (self.at[i] != 0).then(|| (Self::place(i), self.at[i], false));
+                let down = (now.at[i] != 0).then(|| (Self::place(i), now.at[i], true));
+                up.into_iter().chain(down)
+            })
     }
 }
 

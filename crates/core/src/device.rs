@@ -71,9 +71,6 @@ pub struct DeviceEntry {
     /// own copy (serde writes the same JSON as for a plain value).
     #[serde(default)]
     pub switch: Option<Arc<SwitchSetting>>,
-    /// The labels of the keys that the user has set to something else than their caps say, while that is known.
-    #[serde(default)]
-    pub legends: BTreeMap<KeyId, String>,
 }
 
 /// The vendor SDK a board needs, from the catalog the daemon holds (the signed cache, else the embedded copy).
@@ -146,6 +143,13 @@ pub enum Event {
     /// `Topic::Profiles`. Profiles were created, renamed, saved, duplicated, imported or deleted:
     /// the list is stale, send `Request::ListProfiles`.
     ProfilesChanged,
+    /// `Topic::Preview`, to the window that sent `Request::ShowLabels` only. The keys of `device` that the user has set
+    /// to something else than their caps say, by the active profile of the vendor's app, with a short name for each:
+    /// those of its `Fn` layer while `Fn` is held. All of them: it replaces what was sent before, empty included.
+    Labels {
+        device: DeviceId,
+        labels: BTreeMap<KeyId, String>,
+    },
     /// `Topic::Profiles`. The active profile changed (tray, `SetActiveProfile`, a delete) or its
     /// `unsaved` mark did (a draft started, was saved or reverted).
     ActiveProfile(ActiveProfile),

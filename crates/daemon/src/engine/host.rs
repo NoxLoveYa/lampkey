@@ -54,6 +54,16 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// The same for which profile it is on.
+    fn read_profile(
+        &self,
+        _usb: (u16, u16),
+        _interface: FnInterface,
+        _answered: Answered,
+    ) -> Option<Pending<u32>> {
+        None
+    }
+
     /// A timer is armed (`true`) or not: the finer clock tick is wanted only while one is. Called only when the
     /// answer changes.
     fn fine_timer(&self, _on: bool) {}

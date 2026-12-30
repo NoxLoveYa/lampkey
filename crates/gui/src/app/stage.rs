@@ -316,11 +316,9 @@ impl App {
             s.frame = Some(Frame::for_layout(&layout, Rgb::BLACK));
             s.selection.retain_in(&layout);
             s.paint.stroke = None;
-            s.caps = layout.keys.iter().map(|k| k.label.clone()).collect();
             s.layout = Some(layout);
             s.has_keyboard = true;
         }
-        self.relabel();
         self.layout_changed();
         self.frame_changed();
         self.request_frame(device);
@@ -328,35 +326,6 @@ impl App {
 
     /// The frame as authored. It takes the stage, so a watching window asks for the daemon's picture again after it:
     /// that one has what the daemon lays over the frame (the Caps Lock light).
-    /// Labels the keyboard in use as the user has set its keys. Whether that is a change.
-    fn relabel(&self) -> bool {
-        let Some(entry) = self.selected_entry() else {
-            return false;
-        };
-        let mut s = self.state.borrow_mut();
-        let s = &mut *s;
-        let Some(layout) = &mut s.layout else {
-            return false;
-        };
-        let mut changed = false;
-        for (key, cap) in layout.keys.iter_mut().zip(&s.caps) {
-            let label = entry.legends.get(&key.id).unwrap_or(cap);
-            if key.label != *label {
-                key.label.clone_from(label);
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    /// The keyboard may have told other labels for its keys.
-    pub(crate) fn legends_changed(&self) {
-        if self.relabel() {
-            self.stage.borrow_mut().live = None;
-            self.refresh_stage();
-        }
-    }
-
     pub(crate) fn request_frame(&self, device: &DeviceId) {
         self.send_get_frame(device);
         let watching = {
@@ -572,6 +541,13 @@ impl App {
             stage.told = Some((layout, selected.clone()));
         }
         if let Some(drawn) = &mut stage.drawn {
+            // Only the live picture of a keyboard says what its keys are set to: every other one, as those of the
+            // layout check, the calibration and the switches, shows the caps as they are.
+            let live = stage.view.source == Source::Live && state.layout.is_some();
+            let none = BTreeMap::new();
+            drawn
+                .board
+                .set_labels(if live { &state.labels } else { &none });
             drawn.board.set_marks(Marks {
                 selected: stage.view.selected.clone(),
                 hovered: stage.hovered,

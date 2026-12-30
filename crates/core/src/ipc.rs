@@ -32,7 +32,7 @@ use crate::{
 /// 13: the sleep mode in `Settings`.
 /// 14: `Settings::{lock_light, lock_color}`.
 /// 15: `Settings::fn_layer`.
-/// 16: `DeviceEntry::legends`.
+/// 16: `Request::ShowLabels` and `Event::Labels`.
 pub const PROTOCOL: u32 = 16;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
@@ -115,6 +115,13 @@ pub enum Request {
     /// The profile's current frame for the device's layout, uncorrected (see above). `Error` while it has none.
     /// Only for Lampkey's own window, as is `Topic::Preview`: anyone else gets `Error`. Reply: `Frame`.
     GetFrame {
+        device: DeviceId,
+    },
+
+    /// The window shows the picture of `device`, or has become the active window while it does: its keys are asked
+    /// for, and `Event::Labels` follows, until another device is named or the preview is unsubscribed. Only for
+    /// Lampkey's own window, after `Subscribe(Topic::Preview)`, else `Error`. Reply: `Ok`.
+    ShowLabels {
         device: DeviceId,
     },
 
@@ -502,7 +509,6 @@ mod tests {
             }),
             sdk_offer: None,
             switch: None,
-            legends: Default::default(),
         }
     }
 

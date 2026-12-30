@@ -6,7 +6,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
         mpsc::Sender,
     },
     time::{Duration, Instant},
@@ -520,9 +520,14 @@ pub struct RecordingHost {
     /// The `Fn` layer the boards tell, and the USB ids they were asked at.
     pub fn_layer: Mutex<FnLayer>,
     pub fn_asked: Mutex<Vec<(u16, u16)>>,
-    /// What the keys do, without `Fn` and with it.
+    /// What the keys do, without `Fn` and with it, and the profile the boards are on.
     pub key_map: Mutex<KeyMap>,
     pub fn_map: Mutex<KeyMap>,
+    pub profile: AtomicU32,
+    /// What the boards were asked for the labels: `true` for the keys, `false` for the profile.
+    pub labels_asked: Mutex<Vec<bool>>,
+    /// Those questions get no answer.
+    pub labels_fail: AtomicBool,
     /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
     pub fn_slow: AtomicBool,
     pub fn_waiting: Mutex<Vec<Question>>,
@@ -595,10 +600,33 @@ impl Host for RecordingHost {
         _: FnInterface,
         answered: Answered,
     ) -> Option<Pending<KeySetup>> {
+        self.labels_asked.lock().unwrap().push(true);
         let (answer, _, pending) = Pending::channel();
-        let keys = self.key_map.lock().unwrap().clone();
-        let with_fn = self.fn_map.lock().unwrap().clone();
-        answer.send(KeySetup { keys, with_fn }).unwrap();
+        let setup = KeySetup {
+            profile: self.profile.load(Ordering::SeqCst),
+            keys: self.key_map.lock().unwrap().clone(),
+            with_fn: self.fn_map.lock().unwrap().clone(),
+        };
+        if !self.labels_fail.load(Ordering::SeqCst) {
+            answer.send(setup).unwrap();
+        }
+        drop(answer);
+        answered();
+        Some(pending)
+    }
+
+    fn read_profile(
+        &self,
+        _: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<u32>> {
+        self.labels_asked.lock().unwrap().push(false);
+        let (answer, _, pending) = Pending::channel();
+        if !self.labels_fail.load(Ordering::SeqCst) {
+            answer.send(self.profile.load(Ordering::SeqCst)).unwrap();
+        }
+        drop(answer);
         answered();
         Some(pending)
     }
@@ -710,6 +738,7 @@ impl ProviderFactory for FakeFactory {
             },
             read: |_| Ok(FnLayer::new()),
             read_keys: |_| Ok(KeySetup::default()),
+            read_profile: |_| Ok(0),
         })
     }
 

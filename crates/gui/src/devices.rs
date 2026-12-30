@@ -248,7 +248,6 @@ mod tests {
             }),
             sdk_offer: None,
             switch: None,
-            legends: Default::default(),
         }
     }
 

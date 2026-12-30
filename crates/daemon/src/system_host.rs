@@ -103,6 +103,15 @@ impl Host for SystemHost {
         platform::vendor_ask::ask_board(usb, interface.hid, interface.read_keys, answered)
     }
 
+    fn read_profile(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<u32>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read_profile, answered)
+    }
+
     fn fine_timer(&self, on: bool) {
         *self.fine.lock().unwrap_or_else(|e| e.into_inner()) = on.then(FineTimer::begin);
     }
