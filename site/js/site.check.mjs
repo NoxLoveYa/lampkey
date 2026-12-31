@@ -9,7 +9,8 @@
 // goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
 // Back that leaves the page instead of closing the detail; a detail that speaks of the preset before while a file is on its way; a key
 // released under Ctrl that stays down; previews left behind by pause and play; a board that shows nothing under reduced
-// motion; an app window without keys; preload lists that are not what the pages import; the space bar of a 60 % board not pressed by the Space key;
+// motion; a large keyboard deaf to keys, or a closed detail not done with, while the browser's late word on it is awaited;
+// an app window without keys; preload lists that are not what the pages import; the space bar of a 60 % board not pressed by the Space key;
 // a page of keyboard layouts that does not let one be picked or opened by its address, draws other keys than its file has,
 // or reports a mistake to nowhere;
 // an effects board that does not type by itself, or types on after a visitor's key, on pause, under reduced motion or once left;

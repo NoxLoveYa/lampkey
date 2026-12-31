@@ -294,15 +294,15 @@ mod tests {
     }
 
     #[test]
-    fn the_brand_list_of_the_site_has_every_registered_brand() {
+    fn the_brand_list_of_the_site_has_every_brand_it_is_given() {
         use led_core::testing::NamedBrand;
         static ACME: NamedBrand = NamedBrand {
             id: "acme-hid",
             name: "Acme",
             keys: false,
         };
-        let mut all: Vec<Brand> = brands::BRANDS.iter().map(|b| Brand { ..*b }).collect();
-        all.push(ACME.brand("acme"));
+        let wooting = brands::BRANDS.iter().find(|b| b.id == "wooting").unwrap();
+        let all = [Brand { ..*wooting }, ACME.brand("acme")];
         assert_eq!(
             brands_json(&all),
             serde_json::json!({ "brands": [

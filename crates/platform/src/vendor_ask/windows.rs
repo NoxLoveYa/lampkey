@@ -6,7 +6,7 @@ use super::{ANSWER, Bus, Collection, Wire};
 use crate::{
     hid::{
         interface::{Present, collections},
-        transfer::{Port, Stuck, open_port},
+        transfer::{Port, Stuck, awake, open_port},
     },
     system_events::present_usb,
 };
@@ -45,7 +45,7 @@ impl Bus for Hid {
 
 impl Wire for Port {
     fn now(&self) -> Duration {
-        self.opened.elapsed()
+        awake()
     }
 
     fn drain(&mut self) -> io::Result<()> {
