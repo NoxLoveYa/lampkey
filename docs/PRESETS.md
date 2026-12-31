@@ -451,17 +451,22 @@ waiting longest first**. A preset waits when its issue is open, labelled `preset
 the bot never answered on it, or its text was edited since the bot's last comment (a new title, a label or another
 person's comment does not count). `checked` or `needs-fix` stays on an edited issue until that run; publishing compares
 the text itself. By hand, someone with write access has any issue checked at once: Actions, preset-check, "Run
-workflow", with its number; without one it does what the timer does.
+workflow", with its number; without one it does what the timer does. Runs take turns. An answer is taken away again
+when the text was edited as it was posted, so that the next run checks the new one.
 
 **Many open issues.** A run reads two lists in one request: the 100 oldest that have neither `checked` nor `needs-fix`,
-and the 100 touched last. An answered one leaves the first list, so every preset is reached in the end, however many are
-open. A new one has to wait for that only while more than 100 older ones are unanswered **and** more than 100 others
+and the 100 touched last. An answered one leaves the first list, so every new preset is reached in the end, however many
+are open. A new one has to wait for that only while more than 100 older ones are unanswered **and** more than 100 others
 were touched after it (3 a run are 144 a day at most); the owner then closes the junk, or runs the check by hand with
 its number.
 
-**Requests.** A run with nothing to do makes one. A full one reads each of its 3 issues twice and writes a comment and
-two label changes on each: under 40 requests a run, 80 an hour, of the 1,000 GitHub gives the workflow's token,
-whatever strangers do.
+**Not reached.** An edited preset that was answered is not seen once 100 others were touched after it, nor on a very
+long thread, where the bot's answer is not among the last 100 comments and the edit is older than all of them. The owner
+runs the check for it by its number.
+
+**Requests.** A run with nothing to do makes one. A full one reads each of its 3 issues three times and their comments
+once (a request per 100), and writes a comment and two label changes on each: under 40 requests a run, 80 an hour, of
+the 1,000 GitHub gives the workflow's token, but for very long threads.
 
 **When a check fails.** One that ends with an error or takes over 6 minutes is answered "could not be checked", which
 counts as answered: an edit of the text tries it again. The others go on. When xtask does not build, the presets folder
@@ -485,6 +490,9 @@ not played again, so CI stays quick however many there are.
 only when everything there is in `presets/` was the preset checked by the checker of `main`. A pull request that also
 changes anything else gets no merge for its preset on the word of its CI (CI leaves a notice when that is `xtask/`,
 `crates/` or `.github/`, which the pull request can take out too).
+
+Never bring a contributor's commits onto `main` by a local fast-forward: use GitHub's merge or a merge commit, as the
+bot's record is known by the name on a commit of `main`'s own line.
 
 ### 9.3 Owner: once, before the merge to `main`
 
