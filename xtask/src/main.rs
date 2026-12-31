@@ -3,6 +3,8 @@
 //! - `catalog-keygen <dir>`: make a catalog signing key pair (`catalog/README.md`, "Key ceremony").
 //! - `catalog-sign [--bump] [--check-artifacts] [--key-file <file>]`: sign `catalog/catalog.json`.
 //! - `catalog-verify`: check `catalog/catalog.json` against its `.minisig` and the key compiled into the app.
+//! - `release-keygen <dir>`, `release-sign <SHA256SUMS> [--key-file <file>]`: the key of the releases, and the signature the
+//!   app wants before it updates itself (docs/ARCHITECTURE.md, "Self-update").
 //! - `presets check|index [options]`: validate `presets/` and regenerate `presets/index.json`.
 //! - `share check|approve [options]`: the bot that checks and publishes a preset shared through an issue (`share_task`).
 //! - `layouts [--out <file>] [<file or folder>...]`: check the keyboard layouts and draw them on one page (`layouts_task`).
@@ -17,6 +19,7 @@ mod index_bot;
 mod layer_roles;
 mod layouts_task;
 mod presets_task;
+mod release_task;
 mod share_task;
 mod site_data;
 mod site_pages;
@@ -38,10 +41,13 @@ fn main() -> ExitCode {
                 ["catalog-keygen", dir] => catalog_task::keygen(dir),
                 ["catalog-sign", flags @ ..] => catalog_task::sign(flags),
                 ["catalog-verify"] => catalog_task::verify(),
+                ["release-keygen", dir] => release_task::keygen(dir),
+                ["release-sign", file] => release_task::sign(file, None),
+                ["release-sign", file, "--key-file", key] => release_task::sign(file, Some(key)),
                 ["site"] => site_task::run(),
                 ["fx-lab"] => fx_lab_task::run(),
                 _ => Err(
-                    "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | presets <check|index> [options] | share <check|approve> [options] | switches <check|index> [options] | layouts [--out <file>] [<file or folder>...] | site | fx-lab"
+                    "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | release-keygen <dir> | release-sign <SHA256SUMS> [--key-file <file>] | presets <check|index> [options] | share <check|approve> [options] | switches <check|index> [options] | layouts [--out <file>] [<file or folder>...] | site | fx-lab"
                         .into(),
                 ),
             }

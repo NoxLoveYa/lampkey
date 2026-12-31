@@ -35,6 +35,10 @@ pub trait Host {
     fn reduced_motion(&self) -> bool {
         false
     }
+    /// The version of the OS, for a bug report.
+    fn system(&self) -> String {
+        std::env::consts::OS.into()
+    }
     /// Milliseconds on a steady clock: what moves in the window and the pace of the calibration sliders. A test sets
     /// its own.
     fn monotonic_ms(&self) -> u64 {
@@ -122,6 +126,10 @@ impl Host for Native {
     fn reduced_motion(&self) -> bool {
         win::reduced_motion()
     }
+
+    fn system(&self) -> String {
+        win::version()
+    }
 }
 
 #[cfg(windows)]
@@ -134,6 +142,8 @@ mod win {
         ptr,
     };
 
+    use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+    use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
     use windows_sys::Win32::UI::{
         Controls::Dialogs::{
             GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
@@ -150,6 +160,24 @@ mod win {
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
         },
     };
+
+    /// "Windows 11 (26100)". Not from `GetVersionEx`, which tells a program without a manifest an old version.
+    pub fn version() -> String {
+        let mut info = OSVERSIONINFOW {
+            dwOSVersionInfoSize: mem::size_of::<OSVERSIONINFOW>() as u32,
+            // SAFETY: plain numbers and an array of them; all zero is a valid value.
+            ..unsafe { mem::zeroed() }
+        };
+        // SAFETY: `info` has its size set and outlives the call. It never fails.
+        unsafe { RtlGetVersion(&mut info) };
+        // Windows 11 still says 10.
+        let name = if info.dwBuildNumber >= 22_000 {
+            11
+        } else {
+            info.dwMajorVersion
+        };
+        format!("Windows {name} ({})", info.dwBuildNumber)
+    }
 
     /// "Show animations in Windows" is off. An answer the OS refuses to give counts as on.
     pub fn reduced_motion() -> bool {
@@ -311,6 +339,10 @@ mod win {
 
     pub fn reduced_motion() -> bool {
         false
+    }
+
+    pub fn version() -> String {
+        std::env::consts::OS.into()
     }
 }
 

@@ -14,16 +14,17 @@ mod state;
 mod transport;
 
 pub use error::{CatalogError, FetchError, InstallError, StateError};
+pub use files::sha256_file;
 pub use files::{read_limited, write_atomic};
 pub use install::Installation;
 pub use model::{Artifact, Catalog, CatalogMatch, ProviderEntry, is_provider_id, version_key};
-pub use signature::{PUBLIC_KEY, verify as verify_signature};
+pub use signature::{PUBLIC_KEY, RELEASE_PUBLIC_KEY, verify as verify_signature};
 pub use source::{CATALOG_URL, embedded, load, load_with, refresh, refresh_with};
 pub use state::{
     FILE_NAME as INSTALLED_FILE, InstalledFile, InstalledProvider, InstalledVersion, Installs,
 };
 #[cfg(feature = "download")]
-pub use transport::Http;
+pub use transport::{Http, post_json};
 pub use transport::{Response, Transport, fetch};
 
 /// `catalog.json` schema this build reads.

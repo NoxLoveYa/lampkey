@@ -2034,6 +2034,7 @@ dependencies = [
  "effects",
  "flate2",
  "log",
+ "minisign",
  "nuk",
  "nuk-build",
  "platform",

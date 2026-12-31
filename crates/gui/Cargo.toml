@@ -29,9 +29,11 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
+    "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_System_DataExchange",
     "Win32_System_Memory",
+    "Win32_System_SystemInformation",
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
@@ -45,6 +47,8 @@ led-core = { workspace = true, features = ["testing"] }
 daemon = { path = "../daemon" }
 # Off-screen screenshots (tests/ui, tests/draw_shots.rs) only.
 png = "0.17"
+# Signs the releases of the update tests.
+minisign = "0.11"
 # The install job tests build a vendor archive and serve it from a fake transport.
 sha2 = "0.10"
 tempfile.workspace = true

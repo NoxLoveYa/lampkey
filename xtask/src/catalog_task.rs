@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKeyBox, sign as minisign_sign};
+use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKey, SecretKeyBox, sign as minisign_sign};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -28,8 +28,16 @@ fn signature_file() -> PathBuf {
 /// The secret key is encrypted with `CATALOG_SIGNING_PASSWORD` when that is set. Without it the key is plain text:
 /// fine for a throw-away development key, never for the production one.
 pub fn keygen(dir: &str) -> Res<()> {
+    keygen_as(dir, "catalog", PASSWORD_ENV)
+}
+
+/// Writes `<name>.key` and `<name>.pub`; the password is in `password_env`.
+pub fn keygen_as(dir: &str, name: &str, password_env: &str) -> Res<()> {
     let dir = Path::new(dir);
-    let (key_file, pub_file) = (dir.join("catalog.key"), dir.join("catalog.pub"));
+    let (key_file, pub_file) = (
+        dir.join(format!("{name}.key")),
+        dir.join(format!("{name}.pub")),
+    );
     if key_file.exists() || pub_file.exists() {
         return Err(format!(
             "{} or {} exists: not overwriting",
@@ -40,19 +48,19 @@ pub fn keygen(dir: &str) -> Res<()> {
     }
     fs::create_dir_all(dir)?;
     // Ed25519, not the newer SLH-DSA default: the signature stays 100 bytes and `minisign -G` of every version reads it.
-    let pair = match std::env::var(PASSWORD_ENV).ok().filter(|p| !p.is_empty()) {
+    let pair = match std::env::var(password_env).ok().filter(|p| !p.is_empty()) {
         Some(password) => {
             KeyPair::generate_encrypted_keypair(KeyAlgorithm::Ed25519, Some(password))?
         }
         None => {
             eprintln!(
-                "xtask: {PASSWORD_ENV} is not set: the secret key is NOT encrypted (development only)"
+                "xtask: {password_env} is not set: the secret key is NOT encrypted (development only)"
             );
             KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)?
         }
     };
-    let comment = "Lampkey catalog signing key";
-    fs::write(&key_file, pair.sk.to_box(Some(comment))?.into_string())?;
+    let comment = format!("Lampkey {name} signing key");
+    fs::write(&key_file, pair.sk.to_box(Some(&comment))?.into_string())?;
     fs::write(&pub_file, pair.pk.to_box()?.into_string())?;
     println!("secret key: {}", key_file.display());
     println!("public key file: {}", pub_file.display());
@@ -73,17 +81,7 @@ pub fn sign(flags: &[&str]) -> Res<()> {
             other => return Err(format!("unknown flag {other}").into()),
         }
     }
-    let secret = match key_file {
-        Some(path) => fs::read_to_string(path)?,
-        None => std::env::var(KEY_ENV).map_err(|_| {
-            format!("no key: pass --key-file or set {KEY_ENV} to the secret key's text")
-        })?,
-    };
-    let secret = SecretKeyBox::from_string(&secret)?;
-    let secret = match std::env::var(PASSWORD_ENV).ok().filter(|p| !p.is_empty()) {
-        Some(password) => secret.into_secret_key(Some(password))?,
-        None => secret.into_unencrypted_secret_key()?,
-    };
+    let secret = secret_key(key_file, KEY_ENV, PASSWORD_ENV)?;
     let public = PublicKey::from_secret_key(&secret)?;
     // A key the app does not trust would sign a catalog every client then rejects.
     if public.to_base64() != catalog::PUBLIC_KEY {
@@ -116,6 +114,23 @@ pub fn sign(flags: &[&str]) -> Res<()> {
     fs::write(signature_file(), signature.into_string())?;
     println!("signed catalog serial {}", catalog.serial);
     Ok(())
+}
+
+/// The key in `file`, else in the variable `key_env`; its password is in `password_env`.
+pub fn secret_key(file: Option<&str>, key_env: &str, password_env: &str) -> Res<SecretKey> {
+    let text = match file {
+        Some(path) => fs::read_to_string(path)?,
+        None => std::env::var(key_env).map_err(|_| {
+            format!("no key: pass --key-file or set {key_env} to the secret key's text")
+        })?,
+    };
+    let secret = SecretKeyBox::from_string(&text)?;
+    Ok(
+        match std::env::var(password_env).ok().filter(|p| !p.is_empty()) {
+            Some(password) => secret.into_secret_key(Some(password))?,
+            None => secret.into_unencrypted_secret_key()?,
+        },
+    )
 }
 
 pub fn verify() -> Res<()> {

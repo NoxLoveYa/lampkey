@@ -20,4 +20,5 @@ mod share;
 mod sheet;
 mod shell;
 mod support;
+mod update;
 mod walk;

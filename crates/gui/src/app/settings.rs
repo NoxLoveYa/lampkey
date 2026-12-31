@@ -71,13 +71,17 @@ impl Area for SettingsArea {
     }
 
     fn opened(&self, app: &App, _: Screen) {
-        if app.state.borrow().screen == Screen::Licences {
-            app.fill_licences();
+        match app.state.borrow().screen {
+            Screen::Licences => {}
+            Screen::Settings => return app.update_seen(),
+            _ => return,
         }
+        app.fill_licences();
     }
 
     fn settings_changed(&self, app: &App) {
         app.sync_settings_ui();
+        app.update_sync();
     }
 }
 
@@ -292,6 +296,8 @@ impl App {
 
     fn updates_toggled(&self, on: bool) {
         self.change_setting(|s| s.check_sdk_updates = on);
+        self.update_sync();
+        self.update_look_due();
     }
 
     fn dim_picked(&self, i: usize) {

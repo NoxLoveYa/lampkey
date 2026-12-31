@@ -1,6 +1,6 @@
-import { Choice, Dialog, Ground, Label, Segments, Switch, Words } from "@nuk/nuk.slint";
+import { Choice, Dialog, Ground, Label, Segments, Soft, Switch, TextBox, Words } from "@nuk/nuk.slint";
 import { Tokens } from "../tokens.slint";
-import { SettingsDialog, SettingsUi } from "state.slint";
+import { SettingsDialog, SettingsUi, UpdateUi } from "state.slint";
 
 // A choice of the sleep mode. By itself how long until something happens: the places are those of `IDLE_CHOICES`.
 component SleepChoice inherits VerticalLayout {
@@ -35,6 +35,84 @@ component SleepChoice inherits VerticalLayout {
 
 // The dialogs of the area, over every screen.
 export component SettingsDialogs inherits Rectangle {
+    Dialog {
+        open: UpdateUi.confirming;
+        title: "Update to " + UpdateUi.newest + "?";
+        text: "Lampkey closes for a moment and opens again. Your looks, presets and settings stay, and a copy of them is made first.";
+        main: "Update";
+        accepted => {
+            UpdateUi.confirming = false;
+            UpdateUi.confirmed();
+        }
+        cancelled => { UpdateUi.confirming = false; }
+    }
+
+    Dialog {
+        property <bool> back: UpdateUi.previous != "";
+
+        open: UpdateUi.asking;
+        wide: true;
+        title: self.back ? "Go back to " + UpdateUi.previous + "?" : "Report a bug";
+        text: "Say what broke in " + UpdateUi.version + ", so it gets fixed." + (self.back ? " A look saved in a newer format may not show in " + UpdateUi.previous + ". Its file stays." : "");
+        main: self.back ? "Report and go back" : "Report";
+        main-enabled: UpdateUi.kind >= 0 && UpdateUi.words != "";
+        main-tip: "Say what went wrong first";
+        accepted => {
+            UpdateUi.asking = false;
+            UpdateUi.reported(UpdateUi.kind, UpdateUi.words);
+        }
+        cancelled => { UpdateUi.asking = false; }
+
+        SleepChoice {
+            title: "What went wrong?";
+            choices: [{ text: "Light" }, { text: "Keys" }, { text: "Crash" }, { text: "Slow" }, { text: "Other" }];
+            current: UpdateUi.kind;
+            picked(i) => { UpdateUi.kind = i; }
+        }
+
+        VerticalLayout {
+            padding-top: 16px;
+            spacing: 8px;
+
+            Words {
+                text: "What happened?";
+                font-weight: Tokens.weight-strong;
+            }
+
+            TextBox {
+                name: "What happened?";
+                hint: "What you did, and what you saw.";
+                on: Ground.pop;
+                text <=> UpdateUi.words;
+            }
+        }
+
+        VerticalLayout {
+            padding-top: 18px;
+            spacing: 7px;
+
+            for fact in [
+                { name: "Keyboard", value: UpdateUi.keyboard },
+                { name: "Lampkey", value: UpdateUi.version },
+                { name: "System", value: UpdateUi.system },
+            ]: HorizontalLayout {
+                spacing: 12px;
+
+                Soft { width: 104px; text: fact.name; }
+
+                Words {
+                    horizontal-stretch: 1;
+                    text: fact.value;
+                    font-weight: Tokens.weight-strong;
+                }
+            }
+
+            Label {
+                text: UpdateUi.direct ? "Sent with your words, without a name. Everyone can read it on GitHub." : "Filled in for you. The report opens on GitHub, where you post it.";
+            }
+        }
+    }
+
     Dialog {
         open: SettingsUi.dialog == SettingsDialog.reset;
         title: "Reset all settings?";

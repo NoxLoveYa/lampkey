@@ -44,6 +44,8 @@ For bugs, ideas and everything else, start with [CONTRIBUTING.md](https://github
 - Key presses are processed on this PC. They are never logged, saved or sent.
 - The app goes online to fetch the switch list when you pick a switch, and to check for a new SDK at most once a day while its window is open. It fetches shared presets only after you say yes, and the SDK only after you press Install.
 - When you share a preset, a GitHub form opens in your browser. The app itself sends nothing.
+- The window also looks for a new version of Lampkey on GitHub, at most once a day; "Look for updates" in Settings turns it off. It installs one only after you confirm.
+- "Report a bug" and "Go back" send your words, your versions and the keyboard's model, and only when you press the button. They become a public issue, without your name.
 
 [Privacy in detail](https://github.com/NoxLoveYa/lampkey/blob/main/docs/PRIVACY.md) says when each request is made and what is read from the keyboard.
 

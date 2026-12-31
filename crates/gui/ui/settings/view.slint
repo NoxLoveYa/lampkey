@@ -2,10 +2,11 @@ import { AboutSlint, Palette } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
 import {
     Button, ButtonKind, ColourField, Icon, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words, Head,
-    PageBody, PageScreen, Columns
+    PageBody, PageScreen, Columns, Progress
 } from "@nuk/nuk.slint";
+import { LedIcons } from "../parts/icons.slint";
 import { Screen, Nav } from "../shell/state.slint";
-import { LicenceLine, SettingsDialog, SettingsUi } from "state.slint";
+import { LicenceLine, SettingsDialog, SettingsUi, UpdatePhase, UpdateUi } from "state.slint";
 
 // Settings and About are two sides of one page.
 component Pages inherits Segments {
@@ -332,8 +333,76 @@ export component SettingsScreen inherits PageScreen {
                 height: self.preferred-height;
 
                 Group {
-                    title: "Online";
+                    title: "Lampkey";
                     first: true;
+
+                    if UpdateUi.phase == UpdatePhase.working: VerticalLayout {
+                        padding-top: 14px;
+                        padding-bottom: 6px;
+                        spacing: 10px;
+
+                        Progress {
+                            label: UpdateUi.stage;
+                            text: UpdateUi.amount;
+                            value: UpdateUi.progress;
+                            unknown: UpdateUi.unknown;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+
+                            Label {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                vertical-alignment: center;
+                                text: UpdateUi.sending ? "" : "Lampkey restarts by itself. Your looks and settings stay.";
+                                wrap: word-wrap;
+                            }
+
+                            if UpdateUi.can-cancel: Button {
+                                cross-axis-self-alignment: center;
+                                text: "Cancel";
+                                kind: ButtonKind.quiet;
+                                small: true;
+                                clicked => { UpdateUi.cancel-clicked(); }
+                            }
+                        }
+                    }
+
+                    if UpdateUi.phase != UpdatePhase.working: Setting {
+                        property <bool> news: UpdateUi.phase == UpdatePhase.available;
+                        property <bool> settled: UpdateUi.phase == UpdatePhase.current;
+
+                        title: news ? "Version " + UpdateUi.newest + " is here" : "Version " + UpdateUi.version;
+                        help: news ? "You have " + UpdateUi.version + "." : settled ? UpdateUi.status : UpdateUi.newest + " is skipped until the next one.";
+
+                        if news: Button {
+                            cross-axis-self-alignment: center;
+                            text: "What's new";
+                            kind: ButtonKind.quiet;
+                            small: true;
+                            clicked => { UpdateUi.news-clicked(); }
+                        }
+
+                        Button {
+                            cross-axis-self-alignment: center;
+                            icon: !settled ? "" : UpdateUi.previous != "" ? Icons.undo : LedIcons.bug;
+                            text: news ? (UpdateUi.installed ? "Update" : "Download") : !settled ? "Try " + UpdateUi.newest + " again" : UpdateUi.previous != "" ? "Go back to " + UpdateUi.previous : "Report a bug";
+                            kind: news ? ButtonKind.main : ButtonKind.plain;
+                            small: true;
+                            clicked => {
+                                if (settled) {
+                                    UpdateUi.report-clicked();
+                                } else {
+                                    UpdateUi.update-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Online";
 
                     Setting {
                         title: "Shared presets";
@@ -348,12 +417,12 @@ export component SettingsScreen inherits PageScreen {
                     }
 
                     Setting {
-                        title: "Look for driver updates";
-                        help: "You approve every install.";
+                        title: "Look for updates";
+                        help: "Lampkey and drivers. You approve every install.";
 
                         Switch {
                             cross-axis-self-alignment: center;
-                            name: "Look for driver updates";
+                            name: "Look for updates";
                             checked: SettingsUi.updates;
                             toggled(on) => { SettingsUi.updates-toggled(on); }
                         }

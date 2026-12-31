@@ -3,6 +3,8 @@ import { DimmedBulb, KeyboardButton, TachyonPill } from "../keyboard/button.slin
 import { KeyboardUi } from "../keyboard/state.slint";
 import { ShareUi } from "../share/state.slint";
 import { Nav, Screen } from "state.slint";
+import { UpdateUi } from "../settings/state.slint";
+import { Tokens } from "../tokens.slint";
 
 // The top of the window: the three places, the keyboard and settings.
 export component Bar inherits KitBar {
@@ -25,12 +27,30 @@ export component Bar inherits KitBar {
 
     if !root.bare && KeyboardUi.tachyon: TachyonPill { cross-axis-self-alignment: center; }
 
-    if !root.bare: Button {
+    if !root.bare: Rectangle {
         cross-axis-self-alignment: center;
-        kind: ButtonKind.quiet;
-        strong: true;
-        icon: Icons.gear;
-        tip: "Settings";
-        clicked => { Nav.go(Screen.settings); }
+        width: 40px;
+        height: 40px;
+
+        Button {
+            width: 40px;
+            kind: ButtonKind.quiet;
+            strong: true;
+            icon: Icons.gear;
+            tip: "Settings";
+            clicked => { Nav.go(Screen.settings); }
+        }
+
+        Rectangle {
+            x: 28px - self.width / 2;
+            y: 12px - self.height / 2;
+            width: UpdateUi.dot ? 13px : 0px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: self.width > 4px ? 2px : 0px;
+            border-color: Tokens.page;
+            background: #ff5d47;
+            animate width { duration: 420ms; easing: cubic-bezier(0.34, 1.8, 0.5, 1); }
+        }
     }
 }
