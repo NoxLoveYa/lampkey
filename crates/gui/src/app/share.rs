@@ -9,9 +9,9 @@ use led_core::{
     effect::MAX_NAME_CHARS,
     preset::{
         MAX_AUTHOR_CHARS, MAX_DESCRIPTION_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetError,
-        ShareLink, is_reserved_author, same_look, share_link,
+        ShareLink, for_sharing, is_reserved_author, same_look, share_link,
     },
-    text::is_invisible,
+    text::is_unseen,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -58,9 +58,11 @@ struct Words {
 pub(super) struct Page {
     of: Shared,
     title: String,
-    /// The light, as the stage shows it: a change of the look after this does not reach the form. Or why it cannot be
-    /// shared at all.
+    /// What is sent of the light, the layers that show ([`for_sharing`]), as the stage shows it: a change of the look
+    /// after this does not reach the form. Or why it cannot be shared at all.
     base: Result<Preset, &'static str>,
+    /// The light has layers that are not in `base`.
+    left_out: bool,
     words: Words,
     /// The tags with a chip.
     chips: Vec<usize>,
@@ -109,12 +111,12 @@ impl Wrong {
     }
 }
 
-/// `text` without what a preset may not hold: characters nobody can see. Tabs become spaces.
+/// `text` without what a shared preset may not hold: characters nobody can see. Tabs become spaces.
 fn plain(text: &str, lines: bool) -> String {
     let seen = |c: char| match c {
         '\n' if lines => Some(c),
         '\t' | '\n' => Some(' '),
-        c => Some(c).filter(|&c| !c.is_control() && !is_invisible(c)),
+        c => Some(c).filter(|&c| !c.is_control() && !is_unseen(c)),
     };
     text.chars().filter_map(seen).collect()
 }
@@ -190,6 +192,13 @@ fn check<'a>(page: &Page, known: impl Iterator<Item = &'a Entry> + Clone) -> Wro
                 "Its file does not say which keyboard the painted keys are from, so it can't be shared."
                     .to_owned()
             }
+            PresetError::HiddenText("layer name", _) => {
+                "A layer name holds a character nobody can see. Type that name again.".to_owned()
+            }
+            PresetError::HiddenText("keyboard name", _) => {
+                "The keyboard's name holds a character nobody can see, so this can't be shared."
+                    .to_owned()
+            }
             e => format!("It can't be shared: {e}."),
         };
     }
@@ -242,8 +251,8 @@ fn names_in(file: &Preset) -> String {
 }
 
 /// What the button does and what becomes public, and the same in short. `copies`: the preset is too long for the
-/// link, so the button copies it and the person pastes it.
-fn public_text(of: &Shared, names: &str, copies: bool) -> (String, String) {
+/// link, so the button copies it and the person pastes it. `left_out`: not every layer of the light is in it.
+fn public_text(of: &Shared, names: &str, copies: bool, left_out: bool) -> (String, String) {
     let it = match of {
         Shared::Look(_) => "this look",
         Shared::Own(_) => "this preset",
@@ -265,11 +274,16 @@ fn public_text(of: &Shared, names: &str, copies: bool) -> (String, String) {
     } else {
         format!(" In it: {names}.")
     };
+    let out = if left_out {
+        " Layers that are off or at zero strength are left out."
+    } else {
+        ""
+    };
     (
         format!(
-            "{does} It is public once you submit it, free to use, with your GitHub name.{names}"
+            "{does} It is public once you submit it, free to use, with your GitHub name.{out}{names}"
         ),
-        format!("{short} Public once you submit it, with your GitHub name.{names}"),
+        format!("{short} Public once you submit it, with your GitHub name.{out}{names}"),
     )
 }
 
@@ -310,6 +324,7 @@ impl Page {
             title: title.to_owned(),
             chips: chips(&words.tags, &[]),
             base,
+            left_out: false,
             words,
             sent: None,
         }
@@ -330,10 +345,17 @@ impl Page {
 
 const NO_BOARD: &str =
     "Connect your keyboard first: painted keys have to say which one they are from.";
+const NOTHING_SHOWN: &str = "Every layer is off or at zero strength, so there is nothing to share.";
 
-/// The preset of a look, without words.
+/// What is sent of a look, without words.
 fn of_look(look: &Profile, layout: Option<&Layout>) -> Result<Preset, &'static str> {
-    presets::build(Subject::Profile(look), &look.name, "", layout).map_err(|why| {
+    // Before it is built: painted keys that are not sent ask for no keyboard.
+    let mut shown = look.clone();
+    shown.layers.retain(Layer::is_active);
+    if shown.layers.is_empty() {
+        return Err(NOTHING_SHOWN);
+    }
+    presets::build(Subject::Profile(&shown), &look.name, "", layout).map_err(|why| {
         if layout.is_none() {
             return NO_BOARD;
         }
@@ -384,26 +406,38 @@ impl Area for Share {
             page.filter(|p| p.base.is_err()).map(|p| p.of.clone())
         };
         let base = of.and_then(|of| app.share_base(&of));
-        if let Some((_, base)) = base {
-            app.edit_share(|page| page.base = base);
+        if let Some((_, base, left_out)) = base {
+            app.edit_share(|page| {
+                page.base = base;
+                page.left_out = left_out;
+            });
             app.refresh_stage();
         }
     }
 }
 
 impl App {
-    /// The name and the light of what is shared; `None` when it is not there (yet).
-    fn share_base(&self, of: &Shared) -> Option<(String, Result<Preset, &'static str>)> {
+    /// The name of what is shared, what is sent of its light and whether layers of it are not; `None` when it is not
+    /// there (yet).
+    fn share_base(&self, of: &Shared) -> Option<(String, Result<Preset, &'static str>, bool)> {
         let s = self.state.borrow();
+        let left_out = |layers: &[Layer]| layers.iter().any(|l| !l.is_active());
         match of {
             Shared::Look(id) => {
                 let shown = s.draft.as_ref().map(Draft::profile).filter(|p| &p.id == id);
                 let look = shown.or_else(|| s.session.look(id))?;
-                Some((look.name.clone(), of_look(look, s.layout.as_ref())))
+                let base = of_look(look, s.layout.as_ref());
+                Some((look.name.clone(), base, left_out(&look.layers)))
             }
             Shared::Own(key) => {
-                let preset = s.presets.entry(key)?.preset()?.clone();
-                Some((preset.name.clone(), Ok(preset)))
+                let preset = s.presets.entry(key)?.preset()?;
+                let sent = for_sharing(preset);
+                let base = if sent.layers.is_empty() {
+                    Err(NOTHING_SHOWN)
+                } else {
+                    Ok(sent)
+                };
+                Some((preset.name.clone(), base, left_out(&preset.layers)))
             }
         }
     }
@@ -430,7 +464,7 @@ impl App {
     }
 
     fn open_share(&self, of: Shared) {
-        let Some((title, base)) = self.share_base(&of) else {
+        let Some((title, base, left_out)) = self.share_base(&of) else {
             return self.show_error("The look is still loading. Try again in a moment.");
         };
         let author = self.store().map(|s| s.author()).unwrap_or_default();
@@ -440,10 +474,11 @@ impl App {
             let old = s.share.page.take();
             // The same one again: what was typed is still there, for the light of now.
             let kept = old.filter(|old| old.of == of && old.title == title);
-            s.share.page = Some(match kept {
+            let page = match kept {
                 Some(old) => Page { base, ..old },
                 None => Page::new(of, &title, base, author),
-            });
+            };
+            s.share.page = Some(Page { left_out, ..page });
             s.share.from = Some(s.screen);
         }
         self.go(Screen::Share);
@@ -644,7 +679,7 @@ impl App {
         // Words the bot would refuse give no link; the button is off then.
         let file = link.as_ref().and_then(in_link).or(composed);
         let names = file.as_ref().map(names_in).unwrap_or_default();
-        let (long, short) = public_text(&page.of, &names, copies);
+        let (long, short) = public_text(&page.of, &names, copies, page.left_out);
         ui.set_copies(copies);
         let trouble = !wrong.light.is_empty();
         ui.set_trouble(trouble);
@@ -767,7 +802,46 @@ mod tests {
         bare.layout = None;
         bare.layers.iter_mut().for_each(|l| l.name.clear());
         assert_eq!(names_in(&bare), "");
-        assert!(!public_text(&page.of, "", false).0.contains("In it"));
+        assert!(!public_text(&page.of, "", false, false).0.contains("In it"));
+    }
+
+    /// The checks of the screen judge what is sent, not what the look holds besides.
+    #[test]
+    fn layers_that_do_not_show_change_nothing_that_is_checked() {
+        let builtin = presets::builtin();
+        let mut off = painted().remove(0);
+        off.enabled = false;
+        // The light of a preset everyone has, under a layer that is off.
+        let candy = crate::preset_list::built_in("effect/candy").unwrap();
+        let look = Profile {
+            layers: [vec![off.clone()], candy.layers].concat(),
+            brightness: candy.brightness,
+            ..presets_look()
+        };
+        let base = of_look(&look, None);
+        assert!(
+            base.is_ok(),
+            "painted keys that stay here ask for no keyboard"
+        );
+        let page = Page::new(Shared::Look(look.id.clone()), "Mine", base, "mika".into());
+        let said = check(&page, builtin.iter()).light;
+        assert!(said.contains("\u{201c}Candy\u{201d}"), "{said}");
+
+        let dark = Profile {
+            layers: vec![off],
+            ..presets_look()
+        };
+        assert_eq!(of_look(&dark, None), Err(NOTHING_SHOWN));
+    }
+
+    #[test]
+    fn a_layer_name_with_a_character_nobody_sees_is_said() {
+        let mut layers = painted();
+        layers[1].name = "Se\u{00AD}a".into();
+        assert_eq!(
+            check(&page(layers), [].iter()).light,
+            "A layer name holds a character nobody can see. Type that name again."
+        );
     }
 
     #[test]
@@ -803,7 +877,10 @@ mod tests {
 
     #[test]
     fn text_nobody_can_see_does_not_get_into_a_field() {
-        assert_eq!(plain("a\u{200b}b\u{202e}c\td\r\ne", true), "abc d\ne");
+        assert_eq!(
+            plain("a\u{200b}b\u{00ad}\u{202e}c\td\r\ne", true),
+            "abc d\ne"
+        );
         assert_eq!(plain("a\nb", false), "a b");
         assert_eq!(plain("\u{5149} \u{1f4a1}", false), "\u{5149} \u{1f4a1}");
     }

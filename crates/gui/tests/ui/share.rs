@@ -1,5 +1,7 @@
 //! Sharing a look: what the page says, and that what goes to the browser is what it showed.
 
+use std::rc::Rc;
+
 use gui::{PresetUi, PresetsUi, Screen, ShareUi};
 use led_core::{
     EffectSpec, KeyId, Layer, Rgb,
@@ -11,7 +13,7 @@ use slint::{ComponentHandle as _, Model as _, platform::Key};
 use crate::{
     presets::samples::{STUDIO, YOURS, board, go_to, on_board, open, picture_at},
     support::{
-        HEIGHT, WIDTH, choose,
+        HEIGHT, StubHost, WIDTH, choose,
         daemon::{Ctx, devices, pid},
         error, nav, press_key, press_text, resize, right_click, settle, shell, shot, shot_both,
     },
@@ -67,6 +69,7 @@ fn a_look_goes_to_the_form_as_it_was_shown() {
     assert_eq!(ui.get_title(), "Share Work");
     assert_eq!((ui.get_name().as_str(), ui.get_can_send()), ("Work", true));
     assert!(ui.get_sub().contains("your GitHub name"));
+    assert!(!ui.get_sub().contains("left out"), "nothing is");
     both_sizes(&c, "share");
 
     // The name has the focus. Typed as a person does it, through every field.
@@ -204,6 +207,80 @@ fn the_names_in_the_file_are_said_before_anything_leaves() {
     }
     assert!(!ui.get_copies());
     both_sizes(&c, "share-names");
+}
+
+/// Its painted layer is off and it has one at zero strength: what is left paints no key.
+const DIMMED: (&str, &str) = (
+    "dimmed.json",
+    r##"{ "schema": 2, "kind": "profile", "name": "Dimmed",
+  "layout": { "id": "wooting/two-he-iso", "name": "Wooting Two HE (ISO)" },
+  "brightness": 1.0,
+  "layers": [
+    { "name": "Arrows", "enabled": false, "effect": { "type": "paint", "keys": { "ArrowUp": "#ffd98a" } } },
+    { "name": "Faint", "opacity": 0.0, "effect": { "type": "static", "colors": ["#ff0000"] } },
+    { "name": "Low water", "effect": { "type": "static", "colors": ["#0a1c3c"] } }
+  ] }"##,
+);
+
+/// A layer that is off or has no strength stays here: the line, the names and the link leave it out, and it is said.
+#[test]
+fn layers_that_do_not_show_are_left_out_and_it_is_said() {
+    let said = "Layers that are off or at zero strength are left out.";
+    let keys = [(KeyId::KeyW, Rgb::WHITE)].into();
+    let mut off = Layer::new(EffectSpec::Paint { keys });
+    (off.name, off.enabled) = ("Keys of my own".into(), false);
+    let mut sea = Layer::new(EffectSpec::solid(Rgb::new(10, 20, 60)));
+    sea.name = "Night sea".into();
+    let host = Rc::new(StubHost::default());
+    std::fs::create_dir_all(host.presets()).unwrap();
+    std::fs::write(host.presets().join(DIMMED.0), DIMMED.1).unwrap();
+    let c = Ctx::with_host(host);
+    {
+        let mut fake = c.fake.borrow_mut();
+        fake.layout = board("60he-plus-ansi");
+        fake.devices = devices();
+        // Before the app first asks for them.
+        for look in &mut fake.saved {
+            look.layers = vec![off.clone(), sea.clone()];
+        }
+    }
+    c.pump();
+    go_to(&c, Screen::Lighting);
+    share_menu(&c);
+    let ui = ui(&c);
+    for sub in [ui.get_sub(), ui.get_sub_short()] {
+        assert!(sub.contains(said), "{sub}");
+        assert!(
+            sub.ends_with("In it: layer \u{201c}Night sea\u{201d}."),
+            "{sub}"
+        );
+    }
+    both_sizes(&c, "share-left-out");
+    ui.invoke_send();
+    let shared = in_form(&c.host.links.borrow()[0]).unwrap();
+    assert_eq!((shared.layers, shared.layout), (vec![sea], None));
+    ui.invoke_done();
+
+    // An own preset, the same way.
+    go_to(&c, Screen::Presets);
+    c.window.global::<PresetsUi>().invoke_whose_picked(YOURS);
+    settle();
+    right_click(&c.window, picture_at(0));
+    choose(&c.window, "Share");
+    c.pump();
+    let sub = ui.get_sub();
+    assert!(sub.contains(said), "{sub}");
+    assert!(
+        sub.ends_with("In it: layer \u{201c}Low water\u{201d}."),
+        "{sub}"
+    );
+    ui.invoke_send();
+    let shared = in_form(&c.host.links.borrow()[1]).unwrap();
+    let file = Preset::parse(DIMMED.1, ONLINE_PRESET_LIMIT).unwrap();
+    assert_eq!(
+        (shared.layers, shared.layout),
+        (file.layers[2..].to_vec(), None)
+    );
 }
 
 /// Every key in a colour of its own does not fit a link: it is copied, and only then the form opens.

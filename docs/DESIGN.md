@@ -351,14 +351,16 @@ Stage screen, from the menu of a look or an own preset. The stage shows the ligh
 opened, unsaved changes included. The line under the title says, before the button is pressed, that Continue opens GitHub with
 this look filled in and that it is public once submitted, with the GitHub name. After that come the names of the layers and of
 the keyboard that are in the file, as they are. More than two lines scroll, and the keyboard begins lower to leave room for the
-second. Dock, sheet: Name, Your name (optional, kept for
+second. A layer that is off or at zero strength is not sent: the stage, the names and the checks leave it out, and the line says
+so before the names, only then. Dock, sheet: Name, Your name (optional, kept for
 the next time), Tags, Description (280), and the three steps that follow. **Continue on GitHub** opens the filled form in the
 browser. Lampkey itself sends nothing.
 
 What the bot would refuse is said here first, next to its cause, and the button is off: a name that is taken (built in, or in the
 list this computer has), the name Lampkey as author, a description that is too long, and in the line under the title a light
-that is in Presets already, is too large, or has painted keys without a keyboard. What nobody can see (direction marks, zero
-width) is taken out of the fields, so that they show what is shared.
+that is in Presets already, is too large, has painted keys without a keyboard, has no layer that shows, or has a layer or
+keyboard name with a character nobody can see. Names that only look like a taken one are left to the bot. What nobody can see
+(`text::is_unseen`) is taken out of the fields, so that they show what is shared.
 
 Then **Finish on GitHub**: Open it again, **Done**, and what is left to do (tick the licence, press the button, the bot, a person).
 A look too long for a link has the button **Copy and open GitHub**, and the line says so: the press puts it on the clipboard (not
