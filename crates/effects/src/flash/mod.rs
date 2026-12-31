@@ -1,13 +1,20 @@
 //! Whether a stack of layers flashes more than WCAG 2.3.1 allows, on what reaches the keys. Shared presets are held
 //! to it before the owner is asked (`cargo xtask share`), since a stranger's preset must not trigger seizures.
 //!
+//! # What refuses and what warns
+//!
+//! A stack that breaks a rule with nobody typing, or from one key pressed or held on a board at rest, is refused
+//! ([`Verdict::Flashes`]). One that needs several presses for it, also seconds apart, is typing: it is for the owner
+//! to decide ([`Verdict::WhileTyping`]). The rules are the same in both.
+//!
 //! # WCAG's rule
 //!
 //! Content passes with at most [`MOST`] general and at most [`MOST`] red flashes within any second, or when "the
 //! combined area of flashes occurring concurrently occupies no more than a total of .006 steradians within any 10
 //! degree visual field" (<https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds>).
 //!
-//! - A general flash: relative luminance up by 0.1 after a fall as large, the darker state below 0.8.
+//! - A general flash: relative luminance up by 0.1 after a fall as large. WCAG leaves out a pair whose darker state is
+//!   above 0.8; it is counted here, as the app dims and dimmed it is below.
 //! - A red flash: the same of a saturated red, `R / (R + G + B) >= 0.8` in linear light, in either state, by WCAG's
 //!   two working definitions, `(R - G - B) * 320` changing by more than 20 or the CIE 1976 UCS chromaticity by more
 //!   than 0.2.
@@ -32,6 +39,9 @@
 //!   times a second fails, though no key alone does. The circle's light has to go the same way, by at least what that
 //!   area gains from 0.1 of luminance (or that much red). Light that moves across the board, rain or stars brighten
 //!   about as much as they darken and do not count; areas that take turns with a dark gap between them do.
+//!   Keys that darken a little would hold that difference down at full light and no longer count on a dimmed board,
+//!   so it is also counted on the frame dimmed as the app dims it, to 90 to 40 % in steps of 10 and to the look's own
+//!   brightness, each on its own.
 //!
 //! # Beside WCAG
 //!
@@ -40,10 +50,12 @@
 //! to bright within 100 ms.
 
 mod area;
+mod hands;
 mod measure;
 mod play;
 mod watch;
 
+pub use hands::Hands;
 pub use play::{Flash, Scope, Verdict, check};
 
 /// The most flashes of one kind within a second.

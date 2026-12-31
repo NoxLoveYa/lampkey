@@ -5,7 +5,7 @@
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -29,8 +29,9 @@ pub const INDEX_URL: &str =
 /// A worker's report. Every job ends with exactly one result message, even when it panics.
 #[derive(Debug)]
 pub enum Msg {
-    /// The files in the cache that were asked for, each with its hash, and its preset when it passes the check.
-    Cached(Vec<(PresetId, String, Option<Preset>)>),
+    /// The files in the cache that were asked for, each with the entry it was checked against, and its preset when
+    /// it passes.
+    Cached(Vec<(IndexEntry, Option<Preset>)>),
     Index {
         round: u64,
         outcome: IndexOutcome,
@@ -42,9 +43,8 @@ pub enum Msg {
     },
     Downloaded {
         round: u64,
-        id: PresetId,
-        /// The hash of the file the job was started for: a refresh may have listed another one since.
-        sha: String,
+        /// What the file was fetched and checked for: a refresh may have listed something else since.
+        entry: Box<IndexEntry>,
         result: Box<Result<Preset, Failure>>,
     },
 }
@@ -59,6 +59,8 @@ pub struct Backend {
     pub index_url: String,
     /// `<files_url>/<commit>/presets/<id>.json`.
     pub files_url: String,
+    /// Taken by a refresh while it writes the cache.
+    pub writing: Mutex<()>,
 }
 
 impl Backend {
@@ -84,6 +86,7 @@ impl Backend {
             cache: Cache::new(dir),
             index_url,
             files_url,
+            writing: Mutex::default(),
         }
     }
 
@@ -152,7 +155,7 @@ impl Env {
             move || {
                 let read = |e: IndexEntry| {
                     let preset = job::cached(&backend, &e);
-                    (e.id, e.sha256, preset)
+                    (e, preset)
                 };
                 Msg::Cached(entries.into_iter().map(read).collect())
             },
@@ -176,16 +179,15 @@ impl Env {
     /// [`job::download`] on a worker. Progress goes out when the whole percent changes.
     pub fn download(&self, round: u64, entry: IndexEntry, commit: String, cancel: Cancel) {
         let (backend, post) = (self.backend.clone(), self.post.clone());
-        let report = move |id: PresetId, sha: String, result| Msg::Downloaded {
+        let report = move |entry: IndexEntry, result| Msg::Downloaded {
             round,
-            id,
-            sha,
+            entry: Box::new(entry),
             result: Box::new(result),
         };
-        let (id, sha) = (entry.id.clone(), entry.sha256.clone());
+        let started = entry.clone();
         (self.spawn)(worker::job(
             self.post.clone(),
-            move || report(id, sha, Err(Failure::Damaged)),
+            move || report(started, Err(Failure::Damaged)),
             move || {
                 let mut last = u8::MAX;
                 let result =
@@ -200,7 +202,7 @@ impl Env {
                             });
                         }
                     });
-                report(entry.id.clone(), entry.sha256.clone(), result)
+                report(entry, result)
             },
         ));
     }

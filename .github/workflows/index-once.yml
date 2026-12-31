@@ -1,16 +1,13 @@
 name: index-once
 
-# One try of index-bot.yml: the two index files are built, checked and committed against one exact commit. When main
-# went on meanwhile, nothing is pushed and `moved` says so: a generated index is never rebased or merged. Two jobs, so
+# One try of index-bot.yml: the two index files are built from the head of main, checked and committed against that
+# one commit. When main went on meanwhile, nothing is pushed and `moved` says so, also when nothing changed: a generated
+# index is never rebased or merged, and a main that was taken back is not brought forward again. Two jobs, so
 # the write token never sits on a disk where cargo runs build scripts: `build` (read-only token, no stored
 # credentials) makes the files; `commit` (write token, no cargo, no script from the repo) pushes them.
 on:
   workflow_call:
     inputs:
-      ref:
-        description: The commit or branch to build the index from
-        type: string
-        required: true
       try:
         description: Which try this is, for the name of its files
         type: number
@@ -27,8 +24,9 @@ env:
 
 jobs:
   build:
-    # The bot's own commit changes the index files and would start index-bot again.
-    if: github.actor != 'github-actions[bot]'
+    # Only for main: started by hand on another branch it would write that branch's files to main. And not for the
+    # bot's own commit, which changes the index files and would start index-bot again.
+    if: github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -39,11 +37,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: main
           persist-credentials: false
       # The one commit everything below is about; `commit` in each index names what the files are.
       - id: sha
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: sha=$(git rev-parse HEAD) && echo "sha=$sha" >> "$GITHUB_OUTPUT"
       # A job that an issue started never saves a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -100,17 +98,29 @@ jobs:
           jq -e '.schema == 1 and (.switches | type == "array")' "$switches" > /dev/null
           cp "$presets" presets/index.json
           cp "$switches" switches/index.json
-          if [ -z "$(git status --porcelain -- presets/index.json switches/index.json)" ]; then
-            echo "the index files are up to date"
+          moved() {
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+            echo "main moved: build the index again on it"
+          }
+          # A failed git ends the step: every answer is taken in an assignment of its own.
+          live() {
+            git fetch -q origin main && git rev-parse origin/main
+          }
+          changed=$(git status --porcelain -- presets/index.json switches/index.json)
+          if [ -z "$changed" ]; then
+            head=$(live)
+            if [ "$head" != "$BUILT" ]; then moved; else echo "the index files are up to date"; fi
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add presets/index.json switches/index.json
           git commit -m "chore: update presets and switches index.json"
-          if ! git push origin HEAD:main; then
-            git fetch origin main
-            test "$(git rev-parse origin/main)" != "$BUILT"
-            echo "moved=true" >> "$GITHUB_OUTPUT"
-            echo "main moved: build the index again on it"
+          # One commit on the one the files were built from, and onto that head of main only: the lease refuses a main
+          # that went on, and also one that was taken back to an older commit, which a plain push would bring forward.
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BUILT"
+          if ! git push --force-with-lease="main:$BUILT" origin HEAD:main; then
+            head=$(live)
+            test "$head" != "$BUILT"
+            moved
           fi

@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This issue is public: the preset, its name, its description, the author name written in it and your GitHub name. A bot checks the preset, then a person looks at it before it appears in Lampkey.
+        This issue is public: the preset, its name, its description, the author name written in it and your GitHub name. A bot checks the preset, then a person looks at it before it appears in Lampkey. The bot answers within about an hour (GitHub's timer is often late), and as long again after you edit the text.
   # The bot finds the two fields by their labels, and Lampkey fills the first by its id.
   - type: textarea
     id: preset

@@ -1,39 +1,54 @@
 //! `cargo xtask presets check|index`: the CI side of the preset system (`docs/PRESETS.md` §3).
 //!
 //! ```text
-//! cargo xtask presets check [--dir presets]
+//! cargo xtask presets check [--dir presets] [--base REF]
 //! cargo xtask presets index [--dir presets] [--check] [--commit SHA] [--generated TIMESTAMP]
 //! ```
 //!
-//! `check` prints one `presets/<path>: <reason>` line per problem and exits 1 on any. `index`
-//! checks first, then rewrites `index.json` only when its presets changed; `--check` writes
-//! nothing and exits 1 when the file is out of date.
+//! `check` prints one `presets/<path>: <reason>` line per problem and exits 1 on any. With `--base` it also checks the
+//! flashing of every preset that is not Lampkey's own and is new or changed since the commit where this branch left
+//! `REF`, as the bot does for the form: a flash that refuses is a problem, one of typing is printed as a warning. CI
+//! gives it for a pull request. `index` checks first, then rewrites `index.json` only when its presets changed;
+//! `--check` writes nothing and exits 1 when the file is out of date.
 
 pub(crate) mod check;
 pub(crate) mod frame;
 mod index;
 
-use std::{io::ErrorKind, path::Path};
+use std::{collections::BTreeSet, io::ErrorKind, path::Path, process::Command};
 
 use led_core::preset_index::Index;
 
 use crate::{
     folder,
     index_bot::{Options, PLACEHOLDER_COMMIT, PLACEHOLDER_TIME},
+    share_task,
 };
 use check::Checked;
 
-const USAGE: &str = "usage: cargo xtask presets check [--dir DIR]\n       cargo xtask presets index [--dir DIR] [--check] [--commit SHA] [--generated TIMESTAMP]";
+const USAGE: &str = "usage: cargo xtask presets check [--dir DIR] [--base REF]\n       cargo xtask presets index [--dir DIR] [--check] [--commit SHA] [--generated TIMESTAMP]";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let (command, rest) = args.split_first().ok_or(USAGE)?;
-    let options = Options::parse(rest, USAGE)?;
+    let mut rest = rest.to_vec();
+    // `check` alone reads `--base`.
+    let mut base = None;
+    if command == "check"
+        && let Some(at) = rest.iter().position(|a| a == "--base")
+    {
+        base = Some(rest.get(at + 1).ok_or(USAGE)?.clone());
+        rest.drain(at..at + 2);
+    }
+    let options = Options::parse(&rest, USAGE)?;
     let dir = options.dir_or("presets");
     match command.as_str() {
         "check" => {
             let files = checked_files(&dir)?;
             check_index_file(&dir)?;
             fits_index(&files)?;
+            if let Some(base) = base {
+                check_flashing(&dir, &base, &files)?;
+            }
             println!("presets: {} files ok", files.len());
             Ok(())
         }
@@ -65,6 +80,77 @@ pub(crate) fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
         }
     }
     Err(format!("presets: {} problem(s)", problems.len()))
+}
+
+/// The paths below `dir` of the files that are new or changed since the commit where this branch left `base`, also
+/// those that are not committed yet.
+fn changed_since(dir: &Path, base: &str) -> Result<BTreeSet<String>, String> {
+    if base.starts_with('-') {
+        return Err(format!("{base} is not a commit"));
+    }
+    let git = |args: &[&str]| -> Result<Vec<String>, String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .map_err(|e| format!("git: {e}"))?;
+        if !out.status.success() {
+            let said = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("git {}: {}", args[0], said.trim()));
+        }
+        let paths = String::from_utf8_lossy(&out.stdout);
+        Ok(paths.split_terminator('\0').map(str::to_owned).collect())
+    };
+    let mut changed: BTreeSet<String> = git(&[
+        "diff",
+        "--merge-base",
+        "--name-only",
+        "--no-renames",
+        "--relative",
+        "-z",
+        base,
+        "--",
+        ".",
+    ])?
+    .into_iter()
+    .collect();
+    changed.extend(git(&[
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ".",
+    ])?);
+    Ok(changed)
+}
+
+/// The flashing of the shared files that are new or changed since `base`, as the bot checks it.
+fn check_flashing(dir: &Path, base: &str, files: &[Checked]) -> Result<(), String> {
+    let changed = changed_since(dir, base)?;
+    let own = led_core::preset::builtin();
+    let (mut checked, mut refused) = (0, 0);
+    for file in files {
+        let path = format!("{}.json", file.id);
+        if !changed.contains(&path) || own.iter().any(|(id, _)| *id == file.id) {
+            continue;
+        }
+        checked += 1;
+        match share_task::flashes(&file.preset) {
+            Ok(None) => {}
+            Ok(Some(warning)) => println!("presets/{path}: warning: {warning}"),
+            Err(why) => {
+                refused += 1;
+                eprintln!("presets/{path}: {why}");
+            }
+        }
+    }
+    println!("presets: flashing checked for {checked} new or changed shared files");
+    match refused {
+        0 => Ok(()),
+        n => Err(format!("presets: {n} problem(s)")),
+    }
 }
 
 /// `index.json` is written by CI; a hand edit that breaks it breaks the app's list.
@@ -235,6 +321,59 @@ mod tests {
         );
     }
 
+    /// A pull request brings a preset that strobes: refused once the check is told what the branch left.
+    #[test]
+    fn a_new_or_changed_shared_file_is_played_for_flashing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(tmp.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        let dir = tmp.path().join("presets");
+        fs::create_dir_all(dir.join("effect")).unwrap();
+        let strobe = r##"{"schema":2,"kind":"effect","name":"Old strobe","brightness":1,"layers":[{"effect":
+            {"type":"spectrum","speed":4,"colors":["#000000","#ffffff","#000000","#ffffff","#000000","#ffffff",
+            "#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000","#ffffff"]}}]}"##;
+        fs::write(dir.join("effect/old.json"), strobe).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "first"]);
+        // No built-ins: this folder has none of them.
+        let files = |dir: &Path| check::check(&folder::load(dir, "presets").unwrap(), &[]).0;
+        // What was there is not played again.
+        check_flashing(&dir, "HEAD", &files(&dir)).unwrap();
+        let new = strobe
+            .replace("Old strobe", "New strobe")
+            .replace("#ffffff", "#fefefe");
+        fs::write(dir.join("effect/new.json"), new).unwrap();
+        // Not added to git yet, then committed on a branch.
+        for _ in 0..2 {
+            assert_eq!(
+                check_flashing(&dir, "main", &files(&dir)),
+                Err("presets: 1 problem(s)".into())
+            );
+            git(&["checkout", "-q", "-B", "pr"]);
+            git(&["add", "-A"]);
+            git(&["commit", "-q", "--allow-empty", "-m", "a preset"]);
+        }
+        assert!(check_flashing(&dir, "nowhere", &files(&dir)).is_err());
+    }
+
+    /// Without `--base` in CI the flashing of a pull request is checked by nothing.
+    #[test]
+    fn ci_checks_the_flashing_of_a_pull_request() {
+        let ci = include_str!("../../../.github/workflows/ci.yml");
+        assert!(
+            ci.contains(r#"presets check ${BASE:+--base "origin/$BASE"}"#),
+            "{ci}"
+        );
+    }
+
     /// `count` profile presets on a 32 x 32 grid, each masking its first `keys` keys (a mask holds 256,
     /// so one layer per 256 keys).
     fn write_mask_presets(dir: &Path, count: usize, keys: usize) {
@@ -256,7 +395,9 @@ mod tests {
             let json = format!(
                 r##"{{"schema":2,"kind":"profile","name":"Big {i}","layout":{{"id":"generic-32x32"}},
                 "brightness":1.0,"layers":[{layers}]}}"##
-            );
+            )
+            // Each its own light: a shared preset is no copy of another.
+            .replace("#102030", &format!("#1020{i:02x}"));
             fs::write(dir.join(format!("profile/big-{i}.json")), json).unwrap();
         }
     }
@@ -371,7 +512,9 @@ mod tests {
             dir.join("effect/test-dawn.json"),
             sunset
                 .replace("Sunset gradient", "Test dawn")
-                .replace("Lampkey", "me"),
+                .replace("Lampkey", "me")
+                // Its own light: a shared preset is no copy of another.
+                .replace("\"brightness\": 1.0", "\"brightness\": 0.9"),
         )
         .unwrap();
         write_index(dir, &fixed(&"c".repeat(40)), &checked_files(dir).unwrap()).unwrap();

@@ -3,14 +3,11 @@
 //! The published file is written anew from the parsed preset, so nothing this build does not know travels with it.
 
 use led_core::{
-    preset::{
-        MAX_SLUG_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, hidden_text,
-        is_reserved_author, same_look,
-    },
+    preset::{MAX_SLUG_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetId},
     text::slug,
 };
 
-use super::{form::read_form, lookalike};
+use super::{form::read_form, rules};
 use crate::{
     folder::SourceFile,
     presets_task::{
@@ -39,36 +36,10 @@ pub fn review(body: &str, mut existing: Vec<Checked>) -> Result<Accepted, String
     }
     let preset = Preset::parse(&form.preset, ONLINE_PRESET_LIMIT)
         .map_err(|e| format!("The preset could not be read: {e}"))?;
-    // What nobody sees cannot be checked for flashes, and travels all the same.
-    if let Some(at) = preset.layers.iter().position(|l| !l.is_active()) {
-        return Err(format!(
-            "Layer {} is switched off or has no strength. A shared preset holds only layers that show: switch it on \
-             or delete it.",
-            at + 1
-        ));
-    }
+    rules::publishable(&preset)?;
     preset.validate_for_sharing().map_err(|e| e.to_string())?;
-    if let Some((what, c)) = hidden_text(&preset) {
-        return Err(PresetError::HiddenText(what, u32::from(c)).to_string());
-    }
-    let claims = |a: &str| is_reserved_author(a) || lookalike::looks_like(a, "Lampkey");
-    if preset.meta.author.as_deref().is_some_and(claims) {
-        return Err(PresetError::ReservedAuthor.to_string());
-    }
-    if let Some(same) = existing.iter().find(|c| same_look(&c.preset, &preset)) {
-        return Err(format!(
-            "The same lighting is already in Presets, as \"{}\" ({}).",
-            same.preset.name, same.id
-        ));
-    }
-    if let Some(taken) = existing
-        .iter()
-        .find(|c| lookalike::looks_like(&c.preset.name, &preset.name))
-    {
-        return Err(format!(
-            "Another preset is called that, or what reads like it: \"{}\" ({}). Change `name` in the preset.",
-            taken.preset.name, taken.id
-        ));
+    if let Some(why) = rules::taken(&preset, existing.iter().map(|c| (&c.id, &c.preset))) {
+        return Err(why);
     }
     let id = free_id(&preset, &existing)?;
     let mut file = preset.to_json().map_err(|e| e.to_string())?.into_bytes();
@@ -203,13 +174,27 @@ pub(super) mod tests {
     #[test]
     fn what_cannot_be_seen_is_refused() {
         let none = Vec::new;
-        for off in ["\"enabled\":false,", "\"opacity\":0.0,"] {
+        for off in [
+            "\"enabled\":false,",
+            "\"opacity\":0.0,",
+            "\"brightness\":0.0,",
+        ] {
             let hidden = WAVE.replace(
                 "\"effect\":{\"type\"",
                 &format!("{off}\"effect\":{{\"type\""),
             );
             assert!(refused(&hidden, none()).contains("Layer 1"), "{off}");
         }
+        // A mask of no key: nowhere as it is, everywhere for whoever takes the effect out.
+        let masked = WAVE
+            .replace("\"effect\":{\"type\"", "\"mask\":[],\"effect\":{\"type\"")
+            .replace(
+                "\"brightness\"",
+                "\"layout\":{\"id\":\"generic-3x3\"},\"brightness\"",
+            );
+        assert!(refused(&masked, none()).contains("Layer 1"));
+        let dark = WAVE.replace("\"brightness\":1.0", "\"brightness\":0.0");
+        assert!(refused(&dark, none()).contains("brightness of the preset is 0"));
         let in_name = WAVE.replace("Harbour road", "Harbour\u{00AD} road");
         assert!(refused(&in_name, none()).contains("U+00AD"));
         let claimed = WAVE.replace("mika", "L\u{0430}mpkey");

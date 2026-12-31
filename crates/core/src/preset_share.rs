@@ -37,11 +37,11 @@ pub enum ShareLink {
     Paste { url: String, text: String },
 }
 
-/// `preset` as it is shared: the layers that show, and no layout when the ones left out were the only ones that
-/// named keys. A layer that is switched off or has no strength would travel unseen, and unchecked for flashes.
+/// `preset` as it is shared: the layers that give light ([`Layer::is_lit`]), and no layout when the ones left out
+/// were the only ones that named keys. Another layer would travel unseen, and unchecked for flashes.
 pub fn for_sharing(preset: &Preset) -> Preset {
     let mut shared = preset.clone();
-    shared.layers.retain(Layer::is_active);
+    shared.layers.retain(Layer::is_lit);
     if shared.used_keys().is_empty() {
         shared.layout = None;
     }
@@ -73,12 +73,12 @@ pub fn hidden_text(preset: &Preset) -> Option<(&'static str, char)> {
     })
 }
 
-/// The link that shares [`for_sharing`] of `preset`, or why the bot would refuse it: something of it must show, it
+/// The link that shares [`for_sharing`] of `preset`, or why the bot would refuse it: something of it must give light, it
 /// must pass [`Preset::validate_for_sharing`], hold no [`hidden_text`], not name Lampkey as its author and its
 /// file must fit [`ONLINE_PRESET_LIMIT`].
 pub fn share_link(preset: &Preset) -> Result<ShareLink, PresetError> {
     let preset = &for_sharing(preset);
-    if preset.layers.is_empty() {
+    if preset.layers.is_empty() || preset.brightness <= 0.0 {
         return Err(PresetError::NothingShown);
     }
     preset.validate_for_sharing()?;
@@ -385,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn what_does_not_show_is_not_shared() {
+    fn what_gives_no_light_is_not_shared() {
         let mut preset = full();
         // The painted layer goes, and with it the only keys: the layout goes too.
         preset.layers[0].enabled = false;
@@ -395,6 +395,18 @@ mod tests {
         preset.layers[0].enabled = true;
         preset.layers[0].opacity = 0.0;
         assert_eq!(shared(&preset).layers.len(), 1);
+        preset.layers[0].opacity = 1.0;
+        preset.layers[0].brightness = 0.0;
+        assert_eq!(shared(&preset).layers.len(), 1);
+        preset.layers[0].brightness = 1.0;
+        preset.layers[0].mask = Some([].into());
+        assert_eq!(shared(&preset).layers.len(), 1);
+        preset.brightness = 0.0;
+        assert!(matches!(
+            share_link(&preset),
+            Err(PresetError::NothingShown)
+        ));
+        preset.brightness = 1.0;
         preset.layers[1].enabled = false;
         assert!(matches!(
             share_link(&preset),

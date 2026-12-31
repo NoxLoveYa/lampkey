@@ -162,10 +162,10 @@ impl OnlineState {
         };
     }
 
-    /// The hash the list has for the file of each preset.
-    fn hashes(&self) -> HashMap<&PresetId, &str> {
-        let presets = self.list.iter().flat_map(|l| &l.presets);
-        presets.map(|e| (&e.id, e.sha256.as_str())).collect()
+    /// The list has `entry` as it is: what a file was checked against is still what is said of it.
+    fn lists(&self, entry: &IndexEntry) -> bool {
+        let mut presets = self.list.iter().flat_map(|l| &l.presets);
+        presets.any(|e| **e == *entry)
     }
 
     fn remote(&self, id: &PresetId) -> Option<&presets::Remote> {
@@ -281,23 +281,23 @@ impl App {
         }
     }
 
-    fn cached_arrived(&self, presets: Vec<(PresetId, String, Option<Preset>)>) {
+    fn cached_arrived(&self, presets: Vec<(IndexEntry, Option<Preset>)>) {
         {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
-            for (id, sha, preset) in presets {
-                online.loading.remove(&id);
-                // The list may name another file by now.
-                if online.hashes().get(&id) != Some(&sha.as_str()) {
+            for (entry, preset) in presets {
+                online.loading.remove(&entry.id);
+                // The list may have changed since: then this was not checked against what it says now.
+                if !online.lists(&entry) {
                     continue;
                 }
                 match preset {
                     Some(preset) => {
-                        online.loaded.insert(id, Arc::new(preset));
+                        online.loaded.insert(entry.id, Arc::new(preset));
                     }
                     // A file that no longer passes is not a download.
                     None => {
-                        online.stored.remove(&sha);
+                        online.stored.remove(&entry.sha256);
                     }
                 }
             }
@@ -342,9 +342,16 @@ impl App {
             Some(dir) => answer::write(&dir, yes),
             None => Ok(()),
         };
-        if let Err(e) = kept {
-            log::warn!("cannot remember the answer about shared presets: {e}");
-            self.show_error("Couldn't remember this. Lampkey will ask you again next time.");
+        if let Err(lost) = kept {
+            log::warn!(
+                "cannot remember the answer about shared presets: {}",
+                lost.error
+            );
+            self.show_error(if lost.old_yes {
+                "Couldn't save your no. Next time, turn Shared presets off again in Settings."
+            } else {
+                "Couldn't remember this. Lampkey will ask you again next time."
+            });
         }
         if !yes {
             self.online_left();
@@ -606,10 +613,9 @@ impl App {
             }
             Msg::Downloaded {
                 round,
-                id,
-                sha,
+                entry,
                 result,
-            } if Some(round) == current => self.download_arrived(&id, &sha, *result),
+            } if Some(round) == current => self.download_arrived(&entry, *result),
             _ => {}
         }
     }
@@ -623,14 +629,15 @@ impl App {
             online.refreshing = false;
             match outcome {
                 IndexOutcome::Fresh { index, at } => {
-                    // A new list may name other files: those are read again, the others stay as they are.
+                    // What is in memory was checked against its entry of the old list: where the new one says
+                    // anything else, the file is checked anew.
                     let old = online.list.replace((*index).into());
                     let old = old.iter().flat_map(|l| &l.presets);
-                    let old: HashMap<_, _> = old.map(|e| (&e.id, e.sha256.as_str())).collect();
-                    let mut loaded = std::mem::take(&mut online.loaded);
-                    let hashes = online.hashes();
-                    loaded.retain(|id, _| hashes.contains_key(id) && old.get(id) == hashes.get(id));
-                    online.loaded = loaded;
+                    let changed = old.filter(|e| !online.lists(e));
+                    let changed: Vec<PresetId> = changed.map(|e| e.id.clone()).collect();
+                    for id in changed {
+                        online.loaded.remove(&id);
+                    }
                     online.loading.clear();
                     online.at = at;
                     online.status = Status::Fine;
@@ -681,15 +688,16 @@ impl App {
         self.download_moved(&key, pct);
     }
 
-    /// `sha` is the file the job was started for. A refresh in between may list another one under the same id: the
-    /// answer is for a file nobody asked for, so the row goes back to not downloaded and may be asked again.
-    fn download_arrived(&self, id: &PresetId, sha: &str, result: Result<Preset, Failure>) {
+    /// `entry` is what the job was started for. A refresh in between may say something else under the same id: the
+    /// answer is for what nobody asks for now, so the row goes back to not downloaded and may be asked again.
+    fn download_arrived(&self, entry: &IndexEntry, result: Result<Preset, Failure>) {
+        let id = &entry.id;
         let stale = {
             let s = self.state.borrow();
             s.presets
                 .online
                 .remote(id)
-                .is_none_or(|r| r.index.sha256 != sha)
+                .is_none_or(|r| *r.index != *entry)
         };
         if stale {
             {
@@ -710,7 +718,7 @@ impl App {
                 Ok(preset) => {
                     online.fetch.remove(id);
                     online.loaded.insert(id.clone(), Arc::new(preset.clone()));
-                    online.stored.insert(sha.to_owned());
+                    online.stored.insert(entry.sha256.clone());
                 }
                 Err(failure) => {
                     online

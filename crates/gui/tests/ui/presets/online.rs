@@ -34,7 +34,7 @@ use crate::support::{
         file_url,
     },
     daemon::{Ctx, paint_keys},
-    go, nav, press_key, render, settle, shot, shot_both,
+    error, go, nav, press_key, render, settle, shot, shot_both,
 };
 
 type Jobs = Rc<RefCell<VecDeque<Box<dyn FnOnce() + Send>>>>;
@@ -860,6 +860,133 @@ fn a_late_file_of_an_older_list_is_not_kept() {
     on.run();
     assert_eq!(on.state("Twilight"), "Ready");
     assert!(stored(&new_sha) && !stored(&old_sha));
+}
+
+impl Online {
+    /// The list again, saying that `name` is by someone else than its file says: the id and the hash stay.
+    fn relabel(&self, name: &str) {
+        let mut index = self.published.index.clone();
+        let entry = index.presets.iter_mut().find(|e| e.name == name).unwrap();
+        entry.author = Some("someone else".into());
+        self.net
+            .serve(INDEX_URL, index.to_json().unwrap().into_bytes());
+    }
+
+    /// Runs the next job and keeps its answer back.
+    fn held_answer(&self) -> Msg {
+        self.next_job().expect("a job is queued")();
+        let answer = self.inbox.lock().unwrap().pop_back();
+        answer.expect("the job answered")
+    }
+}
+
+/// A preset in memory passed the check against one entry of the list: another entry has not seen it.
+#[test]
+fn a_preset_in_memory_is_checked_again_when_its_entry_changes() {
+    let on = Online::listed();
+    for name in ["Tide", "Twilight"] {
+        on.use_card(name);
+        on.run();
+        assert_eq!(on.state(name), "Ready");
+    }
+    on.relabel("Tide");
+    on.ui().invoke_refresh();
+    on.run();
+    assert_ne!(on.state("Tide"), "Ready");
+    assert_eq!(on.state("Twilight"), "Ready", "its entry is the same");
+}
+
+#[test]
+fn a_cached_file_read_for_an_older_entry_is_not_taken() {
+    let on = Online::listed();
+    on.use_card("Sunrise");
+    on.run();
+    let next = on.next_run();
+    next.run();
+    assert_eq!(next.state("Sunrise"), "Cached");
+    next.ui().invoke_whose_picked(SHARED);
+    let late = next.held_answer();
+    assert!(matches!(late, Msg::Cached(_)), "{late:?}");
+    on.relabel("Sunrise");
+    next.ui().invoke_refresh();
+    next.run();
+    next.c.app.online_msg(late);
+    assert_ne!(next.state("Sunrise"), "Ready");
+}
+
+#[test]
+fn a_download_for_an_older_entry_is_not_taken() {
+    let on = Online::listed();
+    open(&on.c, "online/effect/twilight");
+    settle();
+    let late = on.held_answer();
+    assert!(matches!(late, Msg::Downloaded { .. }), "{late:?}");
+    on.relabel("Twilight");
+    on.ui().invoke_refresh();
+    on.run();
+    on.c.app.online_msg(late);
+    assert_ne!(on.state("Twilight"), "Ready");
+}
+
+/// The file that keeps the answer.
+#[cfg(windows)]
+fn answer_file(on: &Online) -> std::path::PathBuf {
+    on.c.host.dir.path().join("data").join("shared-presets.txt")
+}
+
+#[cfg(windows)]
+fn take_the_yes_back(on: &Online) {
+    go_to(&on.c, Screen::Settings);
+    let settings = on.c.window.global::<SettingsUi>();
+    settings.invoke_shared_toggled(false);
+    assert!(!settings.get_shared());
+}
+
+/// The yes on the disk must not count again after a restart.
+#[cfg(windows)]
+#[test]
+fn a_no_that_cannot_be_written_takes_the_old_yes_away() {
+    let on = Online::listed();
+    let file = answer_file(&on);
+    let mut locked = std::fs::metadata(&file).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(&file, locked).unwrap();
+    assert!(std::fs::write(&file, "no").is_err());
+    take_the_yes_back(&on);
+    let next = on.next_run();
+    next.run();
+    assert!(next.ui().get_ask(), "it is asked again");
+    assert_eq!(next.ui().get_total(), BUILTIN_COUNT as i32);
+}
+
+/// Held by another program so that it can be read, and neither written nor deleted.
+#[cfg(windows)]
+#[test]
+fn a_no_that_cannot_be_kept_is_said_and_holds_until_the_app_closes() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const SHARE_READ: u32 = 1;
+    let on = Online::listed();
+    let file = answer_file(&on);
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ)
+        .open(&file)
+        .unwrap();
+    assert!(std::fs::remove_file(&file).is_err());
+    take_the_yes_back(&on);
+    assert_eq!(
+        error(&on.c.window),
+        "Couldn't save your no. Next time, turn Shared presets off again in Settings."
+    );
+    let asked = on.net.total();
+    on.later(2 * HOUR);
+    go_to(&on.c, Screen::Presets);
+    on.ui().invoke_refresh();
+    on.run();
+    assert_eq!(on.net.total(), asked);
+    on.ui().invoke_whose_picked(0);
+    assert_eq!(on.ui().get_total(), BUILTIN_COUNT as i32);
+    drop(held);
 }
 
 /// The list the repository publishes can be read, and what of it is built in is not shown twice.

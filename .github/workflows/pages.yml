@@ -9,17 +9,13 @@ on:
   workflow_dispatch:
   # preset-release.yml: its own push of a preset starts no workflow.
   workflow_call:
-    inputs:
-      ref:
-        description: The commit or branch to publish the site from
-        type: string
-        required: true
 
 # The build job only reads; the deploy job alone may publish.
 permissions:
   contents: read
 
-# One deploy at a time; a deploy that has started is never cancelled halfway.
+# One deploy at a time; a deploy that has started is never cancelled halfway. Every run builds main as it is when it
+# starts, so a run that is older than the one before never brings an older site back.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -31,11 +27,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.built.outputs.sha }}
+      attempt: ${{ steps.built.outputs.attempt }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: main
           persist-credentials: false
+      # The commit of the site and the attempt that built it: the names of its files are its own.
+      - id: built
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       # A job that an issue started never saves a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -49,7 +53,7 @@ jobs:
       # The site as built, for the check jobs: they look at these files and build nothing.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: site
+          name: site-${{ github.run_attempt }}
           path: site/
           retention-days: 1
       # Publish a copy without the design-check notes, the screenshots, the layout sources (gen/layouts has them),
@@ -57,6 +61,7 @@ jobs:
       - run: rsync -a --exclude '/.taste-skill/' --exclude '/shots/' --exclude '/layouts/' --exclude '/template.html' --exclude '/js/check/' --exclude '*.check.mjs' site/ "$RUNNER_TEMP/site-dist/"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site-dist
 
   # Every page in the runner's Chrome with the real engine: no console error, every address and link opens, no leaks.
@@ -72,7 +77,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: site
+          name: site-${{ needs.build.outputs.attempt }}
           path: site
       - run: node site/js/site.check.mjs ${{ matrix.group }}
         env:
@@ -82,12 +87,30 @@ jobs:
     needs: [build, check]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Only the site of main, also when started by hand on another branch.
+    if: github.ref == 'refs/heads/main'
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # "Re-run failed jobs" keeps the build of an earlier attempt: since then main may have moved and been published.
+      - name: Not the site of an earlier attempt once main went on
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT: ${{ needs.build.outputs.sha }}
+          ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          if [[ $ATTEMPT != "$GITHUB_RUN_ATTEMPT" && $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$BUILT" ]]; then
+            echo "::error::main went on since this site was built: use Re-run all jobs"
+            exit 1
+          fi
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        with:
+          artifact_name: github-pages-${{ needs.build.outputs.attempt }}

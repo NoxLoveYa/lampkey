@@ -17,6 +17,9 @@ on:
       id:
         description: kind/slug of the preset on main, when there is one
         value: ${{ jobs.check.outputs.id || jobs.commit.outputs.id }}
+      sha:
+        description: the digest of that preset as published
+        value: ${{ jobs.check.outputs.sha || jobs.commit.outputs.sha }}
 
 permissions: {}
 
@@ -33,6 +36,8 @@ jobs:
       issues: read
     outputs:
       id: ${{ steps.done.outputs.id }}
+      sha: ${{ steps.done.outputs.sha }}
+      gone: ${{ steps.done.outputs.gone }}
       base: ${{ steps.base.outputs.sha }}
       artifact: ${{ steps.files.outputs.artifact-id }}
       url: ${{ steps.files.outputs.artifact-url }}
@@ -50,24 +55,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: base
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: sha=$(git rev-parse HEAD) && echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Is it published already
         id: done
         run: bash .github/scripts/preset/published.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: steps.done.outputs.id == ''
+        if: steps.done.outputs.id == '' && steps.done.outputs.gone == ''
         with:
           shared-key: xtask
           save-if: false
       - name: Check the preset as it is now against the approval
-        if: steps.done.outputs.id == ''
+        if: steps.done.outputs.id == '' && steps.done.outputs.gone == ''
         run: |
           gh api "repos/$GH_REPO/issues/$NUMBER" > "$RUNNER_TEMP/issue.json"
           gh api "repos/$GH_REPO/issues/comments/$COMMENT" > "$RUNNER_TEMP/comment.json"
           cargo run --locked -p xtask -- share approve --issue "$RUNNER_TEMP/issue.json" \
             --comment "$RUNNER_TEMP/comment.json" --repo "$GH_REPO" --issue-id "$ISSUE_ID" --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.done.outputs.id == ''
+        if: steps.done.outputs.id == '' && steps.done.outputs.gone == ''
         id: files
         with:
           name: preset-${{ inputs.try }}-${{ github.run_attempt }}
@@ -76,7 +81,7 @@ jobs:
 
   commit:
     needs: check
-    if: needs.check.outputs.id == ''
+    if: needs.check.outputs.id == '' && needs.check.outputs.gone == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -85,6 +90,7 @@ jobs:
     outputs:
       result: ${{ steps.publish.outputs.result }}
       id: ${{ steps.publish.outputs.id }}
+      sha: ${{ steps.publish.outputs.sha }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

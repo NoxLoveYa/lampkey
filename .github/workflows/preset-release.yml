@@ -50,7 +50,8 @@ jobs:
       NUMBER: ${{ github.event.issue.number }}
     steps:
       - run: |
-          if [[ $(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.state + " " + (.locked | tostring)') == "open false" ]]; then
+          state=$(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.state + " " + (.locked | tostring)')
+          if [[ $state == "open false" ]]; then
             gh issue comment "$NUMBER" --body "Not published: main kept moving while the preset was checked. Post the approval line again."
           fi
           exit 1
@@ -64,8 +65,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/index-bot.yml
-    with:
-      ref: main
 
   site:
     needs: index
@@ -75,8 +74,6 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/pages.yml
-    with:
-      ref: main
 
   live:
     needs: [first, second, third, index, site]
@@ -100,5 +97,6 @@ jobs:
       - name: Say what is live and close the issue
         env:
           ID: ${{ needs.third.outputs.id || needs.second.outputs.id || needs.first.outputs.id }}
+          SHA: ${{ needs.third.outputs.sha || needs.second.outputs.sha || needs.first.outputs.sha }}
           SITE: ${{ needs.site.result }}
         run: bash .github/scripts/preset/live.sh
