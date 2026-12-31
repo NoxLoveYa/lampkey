@@ -19,6 +19,9 @@ async function untouched(p) {
 }
 const pressedPause = `document.querySelector('#motion-toggle').getAttribute('aria-pressed')`;
 const NO_WEBGL = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return /webgl/.test(type) ? null : get.call(this, type, ...rest); }; })()`;
+// The browser says a frame late that something is on the screen again, seconds late on a busy machine: here it never does
+// once `__holdSeen` is set. `__boardGone`: it has said that the large keyboard is not.
+const NEVER_SEEN_AGAIN = `{ const IO = IntersectionObserver; window.IntersectionObserver = class extends IO { constructor(cb, o) { super((es, io) => { const last = es.at(-1); if (window.__holdSeen && last.isIntersecting) return; cb(es, io); if (!last.isIntersecting && last.target.closest('#board')) window.__boardGone = true; }, o); } }; }`;
 
 /** How many pixels of the drawn keyboard lie in the box of `sel`: a picture of the board alone, on nothing. Its shadow does not count. */
 export async function boardIn(p, sel) {
@@ -233,6 +236,23 @@ export async function boardChecks() {
       await p.close();
     });
   }
+
+  await scenario('keys after a page change', async () => {
+    const p = await openPage(`${base}index.html`, { before: NEVER_SEEN_AGAIN });
+    p.name = 'pages (keys after a change)';
+    const boardThere = `!document.querySelector('#board').hidden`;
+    await p.waitFor('the keyboard playing', `${boardThere} && __site.render > 30`);
+    await p.ev('window.__holdSeen = true, window.__boardGone = false'); // it was reported gone while it was still being made
+    await p.go('presets'); // the large keyboard goes into the line of small ones and is put away
+    await p.waitFor('the keyboard reported gone', 'window.__boardGone', 60000); // the page may still be in the making
+    await p.go('share');
+    await p.waitFor('the keyboard back', boardThere);
+    await p.key('KeyG', 'g', false);
+    check('pages: the large keyboard hears a key before the browser has said it is on the screen again', await p.reaches('the key held', '__site.held > 0', 3000), `held ${(await p.stats()).held}`);
+    await p.key('KeyG', 'g');
+    none(p);
+    await p.close();
+  });
 
   await scenario('lost for good', async () => {
     const before = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { const c = get.call(this, type, ...rest); if (/webgl/.test(type) && this.closest('#board')) window.__board = c; return c; }; })()`;
