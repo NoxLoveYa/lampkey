@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use effects::flash::{Scope, Verdict, check};
+use effects::flash::{Flash, MOST, Rule, Scope, Verdict, check};
 use led_core::{
     Layer, Layout,
     preset::{Preset, ResolveOptions, apply_map, resolve},
@@ -69,15 +69,62 @@ pub fn flashes(preset: &Preset) -> Option<String> {
 fn said(verdict: Verdict) -> Option<String> {
     match verdict {
         Verdict::Passes => None,
-        Verdict::Flashes(flash) => Some(format!(
-            "It flashes more often than the guideline WCAG 2.3.1 allows, which can trigger seizures: {flash}. Slow it \
-             down, calm its colours, or take out the layer that flickers."
-        )),
+        Verdict::Flashes(flash) => Some(in_words(&flash)),
         Verdict::TooLong => Some(format!(
             "It could not be checked for flashing within {} minutes: use fewer layers.",
             LIMIT.as_secs() / 60
         )),
     }
+}
+
+/// What the author of the preset is told: what flashes, when, how often, and what helps.
+fn in_words(flash: &Flash) -> String {
+    let Flash {
+        layout,
+        doing,
+        at,
+        rule,
+        per_second,
+        cm2,
+        ..
+    } = flash;
+    let key = flash.key.as_deref().unwrap_or_default();
+    let when = if flash.typing() {
+        "while someone types"
+    } else {
+        "with nobody typing"
+    };
+    let area = |colour: &str| {
+        format!(
+            "keys around {key}, about {cm2:.0} cm² of them, flash {colour}about {per_second} times a second (the \
+             guideline WCAG 2.3.1 allows {MOST} for more than a few keys)"
+        )
+    };
+    let turns = |colour: &str| {
+        format!(
+            "parts of the keyboard around {key} take turns to flash {colour}about {per_second} times a second between \
+             them (the guideline WCAG 2.3.1 allows {MOST})"
+        )
+    };
+    let what = match rule {
+        Rule::Brightness => format!(
+            "the key {key} goes from dark to bright about {per_second} times a second (Lampkey allows {MOST})"
+        ),
+        Rule::General => area(""),
+        Rule::GeneralInTurns => turns(""),
+        Rule::Red => area("red "),
+        Rule::RedInTurns => turns("red "),
+        Rule::Jump => "the whole keyboard jumps from dark to bright at once".to_owned(),
+    };
+    let red = match rule {
+        Rule::Red | Rule::RedInTurns => " A red that is less pure helps too.",
+        _ => "",
+    };
+    format!(
+        "It flashes, which can trigger seizures: {when}, {what}. Slower or dimmer changes help: lower the speed, or \
+         bring the colours closer to each other in brightness, or take out the layer that flickers.{red} (Found on \
+         {layout}, {doing}, {at:.1} s in.)"
+    )
 }
 
 #[cfg(test)]
@@ -134,7 +181,9 @@ mod tests {
                           "#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000","#ffffff"]}}]}"##,
         );
         let why = flashes(&strobe).unwrap();
-        assert!(why.contains("seizures"), "{why}");
+        for said in ["seizures", "with nobody typing", "times a second", "dimmer"] {
+            assert!(why.contains(said), "{said}: {why}");
+        }
         let calm = preset(
             r##"{"schema":2,"kind":"effect","name":"y","brightness":1,
                 "layers":[{"effect":{"type":"static","colors":["#10203f","#3f1020"]}}]}"##,
