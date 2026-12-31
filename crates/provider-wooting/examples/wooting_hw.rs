@@ -1,4 +1,4 @@
-//! Hardware check for a plugged-in Wooting: `cargo run -p provider-wooting --example hw`.
+//! Hardware check for a plugged-in Wooting: `cargo run -p provider-wooting --example wooting_hw`.
 //! Lists boards, writes solid red and a per-key gradient, times full-board writes, tests `rescan`,
 //! then restores the board's own lighting. The DLL comes from `LAMPKEY_WOOTING_DLL` or the
 //! per-user providers dir. Changes the board's LEDs only; sends no input.
@@ -39,7 +39,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let library = installed_library()?;
     println!("DLL: {}", library.path.display());
-    let mut provider = provider_wooting::factory().load(&library)?;
+    let hid = platform::hid::bus();
+    let mut provider = provider_wooting::factory().load(Some(&library), hid)?;
     if space_order_mode {
         let result = space_order(provider.as_mut());
         provider.release();
@@ -64,9 +65,8 @@ fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Er
     ];
     let devices = provider.devices()?;
     let info = devices.first().ok_or("no Wooting board found")?;
-    let layout = provider
-        .layout(&info.layout)
-        .ok_or_else(|| format!("no layout {}", info.layout))?;
+    let layout =
+        brands::layout(&info.layout).ok_or_else(|| format!("no layout {}", info.layout))?;
     let lights: Vec<KeyId> = layout.space_lights().collect();
     if lights.is_empty() {
         return Err(format!(
@@ -114,16 +114,17 @@ fn installed_library() -> Result<LibraryRef, Box<dyn std::error::Error>> {
 fn exercise(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
     let devices = provider.devices()?;
     println!("{} device(s)", devices.len());
+    let brand = brands::BRANDS.iter().find(|b| b.id == "wooting");
     for d in &devices {
         println!("{d:#?}");
-        println!("layout choices: {:#?}", provider.layout_choices(&d.id));
+        let choices = brand.map(|b| b.layout_choices(&d.layout));
+        println!("layout choices: {choices:#?}");
     }
     let Some(info) = devices.first() else {
         return Err("no Wooting board found".into());
     };
-    let layout = provider
-        .layout(&info.layout)
-        .ok_or_else(|| format!("no layout {}", info.layout))?;
+    let layout =
+        brands::layout(&info.layout).ok_or_else(|| format!("no layout {}", info.layout))?;
     println!("layout {}: {} keys", layout.id, layout.keys.len());
 
     let red = Frame::for_layout(&layout, Rgb::new(255, 0, 0));

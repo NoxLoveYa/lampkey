@@ -131,6 +131,7 @@ impl Engine {
             }
             DeviceStatus::SdkMissing => format!("the vendor SDK for {} is not installed", dev.name),
             DeviceStatus::Error(message) => format!("{}: {message}", dev.name),
+            DeviceStatus::Refused(why) => format!("{}: {}", dev.name, DeviceStatus::refusal(why)),
             _ => format!("{} is not ready", dev.name),
         })
     }
@@ -157,7 +158,7 @@ impl Engine {
         if !offered {
             return Response::Error(format!("{id:?} is not a layout of this keyboard"));
         }
-        match self.slots[live.slot].provider().and_then(|p| p.layout(&id)) {
+        match self.slots[live.slot].brand.layout(&id) {
             Some(layout) => Response::Layout(layout),
             None => Response::Error(format!("no layout {id:?} for this keyboard")),
         }
@@ -170,6 +171,7 @@ impl Engine {
         };
         let dev = &mut self.devices[idx];
         let live = dev.live.as_mut().expect("checked by live_index");
+        let brand = self.slots[live.slot].brand;
         let Some(provider) = self.slots[live.slot].provider() else {
             return Response::Error("the vendor SDK is not loaded".into());
         };
@@ -178,7 +180,7 @@ impl Engine {
                 if id != live.info.layout && !live.choices.iter().any(|c| c.id == id) {
                     return Response::Error(format!("{id:?} is not a layout of this keyboard"));
                 }
-                let Some(layout) = provider.layout(&id) else {
+                let Some(layout) = brand.layout(&id) else {
                     return Response::Error(format!("no layout {id:?} for this keyboard"));
                 };
                 let source = if live.last_check_result.as_deref() == Some(id.as_str()) {
@@ -190,7 +192,7 @@ impl Engine {
                 (layout, led_core::LayoutStatus::UserOverride, saved)
             }
             None => {
-                let Some(layout) = provider.layout(&live.info.layout) else {
+                let Some(layout) = brand.layout(&live.info.layout) else {
                     return Response::Error(format!("layout {} is missing", live.info.layout));
                 };
                 let saved = self.store.forget(&live.key);
@@ -244,14 +246,15 @@ impl Engine {
         if live.check.as_ref().is_some_and(|c| c.client != client.id) {
             return Response::Error("a layout check is already running on this keyboard".into());
         }
-        let Some(provider) = self.slots[live.slot].provider() else {
+        if self.slots[live.slot].provider().is_none() {
             return Response::Error("the vendor SDK is not loaded".into());
-        };
+        }
+        let brand = self.slots[live.slot].brand;
         let candidates = live
             .choices
             .iter()
             .filter_map(|choice| {
-                let layout = provider.layout(&choice.id)?;
+                let layout = brand.layout(&choice.id)?;
                 Some(Candidate {
                     choice: choice.clone(),
                     layout,

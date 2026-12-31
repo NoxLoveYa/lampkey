@@ -38,16 +38,13 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Every lighting backend the daemon drives.
-static FACTORIES: &[&dyn led_core::provider::ProviderFactory] = &[provider_wooting::factory()];
-
 fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
     match daemon::claim() {
         Ok(daemon::Claim::Owner(daemon)) => {
             logging::init(LogFile::Daemon);
             log::info!("Lampkey {} daemon starting", led_core::APP_VERSION);
             platform::carry_over::log_unused_folders();
-            daemon.run(open_gui, FACTORIES)
+            daemon.run(open_gui, brands::BRANDS, platform::hid::bus())
         }
         Ok(daemon::Claim::Running) if open_gui => daemon::open_gui_in_running_daemon(),
         Ok(daemon::Claim::Running) => {

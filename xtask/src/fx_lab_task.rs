@@ -18,7 +18,11 @@ use crate::{
 type Res<T> = Result<T, Box<dyn Error>>;
 
 /// The boards of the page's switch, the default first.
-const BOARDS: [&str; 3] = ["60he-plus-ansi", "80he-ansi", "two-he-ansi"];
+const BOARDS: [&str; 3] = [
+    "wooting/60he-plus-ansi",
+    "wooting/80he-ansi",
+    "wooting/two-he-ansi",
+];
 /// In the order they are put in the page: each uses the ones before it.
 const SCRIPTS: [&str; 5] = ["engine.js", "board.js", "typist.js", "layers.js", "lab.js"];
 
@@ -28,7 +32,7 @@ pub fn run() -> Res<()> {
     let wasm = fs::read(build_wasm(&root)?)?;
     let data = json!({
         "wasm": base64(&wasm),
-        "boards": boards(&root)?,
+        "boards": boards()?,
         "scenes": scenes(),
         "presets": all_presets(&root)?,
     });
@@ -79,15 +83,17 @@ fn assemble(page: &str, style: &str, data: &Value, script: &str) -> Res<String> 
     Ok(out)
 }
 
-fn boards(root: &Path) -> Res<Vec<Value>> {
-    let dir = root.join("crates/provider-wooting/layouts/wooting");
+fn boards() -> Res<Vec<Value>> {
     BOARDS
         .iter()
         .map(|id| {
-            let path = dir.join(format!("{id}.json"));
-            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let (brand, stem) = id.split_once('/').ok_or("a board without its brand")?;
+            let (_, text) = brands::files(brand)
+                .into_iter()
+                .find(|(file, _)| file == id)
+                .ok_or_else(|| format!("no layout file {id}"))?;
             let name = serde_json::from_str::<Value>(&text)?["name"].clone();
-            Ok(json!({ "id": id, "name": name, "text": text }))
+            Ok(json!({ "id": stem, "name": name, "text": text }))
         })
         .collect()
 }
@@ -228,7 +234,7 @@ mod tests {
     #[test]
     fn the_presets_and_boards_load() {
         let root = root();
-        assert_eq!(boards(&root).unwrap().len(), BOARDS.len());
+        assert_eq!(boards().unwrap().len(), BOARDS.len());
         let presets = all_presets(&root).unwrap();
         for folder in ["effect/", "profile/"] {
             assert!(

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates layouts/wooting/<model>-<variant>.json. Run: python generate.py (from any folder).
 
-The JSON files are the source the crate embeds; this script is how they were made, so a mapping fix
+The JSON files are the source `crates/brands` packs into the program; this script is how they were made, so a mapping fix
 is one edit here plus a re-run. Keep `MODELS` in step with `src/models.rs`.
 
 Sources (SDK tag v1.8.0 of https://github.com/WootingKb/wooting-rgb-sdk):

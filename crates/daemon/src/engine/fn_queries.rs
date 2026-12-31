@@ -105,7 +105,7 @@ impl Engine {
             {
                 continue;
             }
-            let Some(interface) = self.slots[live.slot].factory.fn_interface() else {
+            let Some(interface) = self.slots[live.slot].brand.factory.fn_interface() else {
                 continue;
             };
             let answered = self.fn_queries.waker();
@@ -168,7 +168,7 @@ impl Engine {
         let mut blinked = false;
         for dev in &self.devices {
             let gone = dev.live.as_ref().is_some_and(|live| {
-                let factory = self.slots[live.slot].factory;
+                let factory = self.slots[live.slot].brand.factory;
                 slots.contains(&live.slot)
                     && matches_usb(factory, usb)
                     && factory.base_usb(usb.vid, usb.pid) == live.info.usb

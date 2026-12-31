@@ -10,6 +10,11 @@
 //! such a setting is gone from the next save, any change to the shape of [`SwitchSetting`] or what it holds
 //! (a new `KeyId`, a new field) must bump [`DEVICES_SCHEMA`]: an older build then keeps the file whole instead
 //! of dropping what it cannot read.
+//!
+//! A board's key ([`DeviceKey`]) is its USB vendor and product id, with its serial or its enumeration index:
+//! `{ "by": "serial", "vid": 4660, "pid": 5120, "serial": "A1" }`. `vid` is not written for Wooting's boards, and
+//! a key without it is one of them ([`UNWRITTEN_VID`]). It came without a schema bump, so that an older build
+//! still reads the file: that build knows boards by product id alone, and drops `vid` when it saves.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,25 +25,58 @@ pub const DEVICES_SCHEMA: u32 = 2;
 /// The oldest schema this build reads.
 const OLDEST_SCHEMA: u32 = 1;
 
-/// Storage key of a board: PID plus the SDK serial when present, else PID plus enumeration index.
+/// What a missing `vid` in a [`DeviceKey`] means, part of the file format: the board is a Wooting. Files from
+/// before `vid` hold Wooting boards only, and they are saved as they were, as this id is never written.
+///
+/// Wooting has two vendor ids: this one, and `0x03EB` for the products `0xFF01` and `0xFF02` of the first One and
+/// Two. [`DeviceKey::new`] turns the second into this one. `0x03EB` is Atmel's, shared by many makers: any other
+/// product under it keeps its vendor id, as every other brand's board does.
+pub const UNWRITTEN_VID: u16 = 0x31E3;
+
+fn unwritten_vid() -> u16 {
+    UNWRITTEN_VID
+}
+
+fn is_unwritten_vid(vid: &u16) -> bool {
+    *vid == UNWRITTEN_VID
+}
+
+/// Storage key of a board: VID and PID plus the SDK serial when present, else plus the enumeration index.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "by")]
 pub enum DeviceKey {
     #[serde(rename = "serial")]
-    Serial { pid: u16, serial: String },
+    Serial {
+        #[serde(default = "unwritten_vid", skip_serializing_if = "is_unwritten_vid")]
+        vid: u16,
+        pid: u16,
+        serial: String,
+    },
     #[serde(rename = "index")]
-    Index { pid: u16, index: u32 },
+    Index {
+        #[serde(default = "unwritten_vid", skip_serializing_if = "is_unwritten_vid")]
+        vid: u16,
+        pid: u16,
+        index: u32,
+    },
 }
 
 impl DeviceKey {
-    /// An empty serial counts as none.
-    pub fn new(pid: u16, serial: Option<&str>, index: u32) -> Self {
+    /// `usb` is `(vid, pid)`, as [`crate::DeviceInfo::usb`]. An empty serial counts as none.
+    pub fn new(usb: (u16, u16), serial: Option<&str>, index: u32) -> Self {
+        let (vid, pid) = usb;
+        // Wooting's second vendor id, see [`UNWRITTEN_VID`].
+        let vid = match (vid, pid) {
+            (0x03EB, 0xFF01 | 0xFF02) => UNWRITTEN_VID,
+            _ => vid,
+        };
         match serial.filter(|s| !s.is_empty()) {
             Some(serial) => DeviceKey::Serial {
+                vid,
                 pid,
                 serial: serial.to_owned(),
             },
-            None => DeviceKey::Index { pid, index },
+            None => DeviceKey::Index { vid, pid, index },
         }
     }
 }
@@ -219,38 +257,167 @@ impl DevicesFile {
 mod tests {
     use super::*;
 
+    /// The key of a Wooting on its current vendor id.
+    fn wooting(pid: u16, serial: Option<&str>, index: u32) -> DeviceKey {
+        DeviceKey::new((0x31E3, pid), serial, index)
+    }
+
     #[test]
     fn key_prefers_serial_and_ignores_an_empty_one() {
         assert_eq!(
-            DeviceKey::new(0x1400, Some("A1"), 3),
+            wooting(0x1400, Some("A1"), 3),
             DeviceKey::Serial {
+                vid: 0x31E3,
                 pid: 0x1400,
                 serial: "A1".into()
             }
         );
         assert_eq!(
-            DeviceKey::new(0x1400, Some(""), 3),
+            wooting(0x1400, Some(""), 3),
             DeviceKey::Index {
+                vid: 0x31E3,
                 pid: 0x1400,
                 index: 3
             }
         );
         assert_eq!(
-            DeviceKey::new(0x1400, None, 0),
+            wooting(0x1400, None, 0),
             DeviceKey::Index {
+                vid: 0x31E3,
                 pid: 0x1400,
                 index: 0
             }
         );
     }
 
+    /// As 1.2.0 wrote it: no `vid`. 4352 is a Wooting One, 65281 the product id of the first One itself.
+    const WRITTEN_BY_1_2_0: &str = r#"{
+  "schema": 2,
+  "devices": [
+    {
+      "key": {
+        "by": "serial",
+        "pid": 5120,
+        "serial": "A1"
+      },
+      "layout_id": "wooting/80he-iso",
+      "source": "Check"
+    },
+    {
+      "key": {
+        "by": "index",
+        "pid": 4352,
+        "index": 0
+      },
+      "layout_id": "wooting/one-iso",
+      "source": "Manual"
+    },
+    {
+      "key": {
+        "by": "index",
+        "pid": 65281,
+        "index": 0
+      },
+      "layout_id": "wooting/one-ansi",
+      "source": "Manual"
+    }
+  ],
+  "switches": [
+    {
+      "key": {
+        "by": "serial",
+        "pid": 5120,
+        "serial": "A1"
+      },
+      "switch": {
+        "id": "gateron/magnetic-jade",
+        "name": "Magnetic Jade",
+        "gains": [
+          1.0,
+          0.78,
+          0.76
+        ]
+      }
+    },
+    {
+      "key": {
+        "by": "index",
+        "pid": 4352,
+        "index": 0
+      },
+      "switch": {
+        "id": "gateron/magnetic-jade",
+        "name": "Magnetic Jade",
+        "gains": [
+          1.0,
+          0.78,
+          0.76
+        ]
+      }
+    }
+  ]
+}"#;
+
+    #[test]
+    fn a_file_of_1_2_0_is_saved_as_it_was_and_its_boards_are_found() {
+        let (file, dropped) = DevicesFile::from_json_report(WRITTEN_BY_1_2_0).unwrap();
+        assert!(dropped.is_empty(), "{dropped:?}");
+        assert_eq!(file.to_json().unwrap(), WRITTEN_BY_1_2_0);
+        // Schema 1 had no switches; only its number changes on a save.
+        let (layouts, _) = WRITTEN_BY_1_2_0.split_once(",\n  \"switches\"").unwrap();
+        let v2 = format!("{layouts}\n}}");
+        let v1 = v2.replace("\"schema\": 2", "\"schema\": 1");
+        assert_eq!(DevicesFile::from_json(&v1).unwrap().to_json().unwrap(), v2);
+
+        let layout = |key| file.find(&key).map(|d| d.layout_id.as_str());
+        assert_eq!(
+            layout(wooting(0x1400, Some("A1"), 0)),
+            Some("wooting/80he-iso")
+        );
+        // A first One: the provider names it by the model's ids, and either of the board's own finds it too.
+        assert_eq!(layout(wooting(0x1100, None, 0)), Some("wooting/one-iso"));
+        assert_eq!(
+            layout(DeviceKey::new((0x03EB, 0xFF01), None, 0)),
+            Some("wooting/one-ansi")
+        );
+        assert!(file.switch_of(&wooting(0x1100, None, 0)).is_some());
+    }
+
+    #[test]
+    fn one_product_id_under_two_vendors_is_two_keyboards() {
+        // `0x03EB` is shared: only the old One and Two under it are Wooting's.
+        for (other, serial) in [(0x1234, Some("S")), (0x03EB, None)] {
+            let ours = wooting(0x1400, serial, 0);
+            let theirs = DeviceKey::new((other, 0x1400), serial, 0);
+            let mut f = DevicesFile::default();
+            f.remember(ours.clone(), "ours".into(), LayoutSource::Check);
+            f.remember(theirs.clone(), "theirs".into(), LayoutSource::Check);
+            f.set_switch(&ours, Some(jade()));
+            let mut pale = jade();
+            pale.gains = [1.0, 0.9, 0.9];
+            f.set_switch(&theirs, Some(pale.clone()));
+
+            let (mut back, dropped) = DevicesFile::from_json_report(&f.to_json().unwrap()).unwrap();
+            assert!(dropped.is_empty(), "{dropped:?}");
+            assert_eq!(back.find(&ours).unwrap().layout_id, "ours");
+            assert_eq!(back.find(&theirs).unwrap().layout_id, "theirs");
+            assert_eq!(back.switch_of(&ours), Some(&jade()));
+            assert_eq!(back.switch_of(&theirs), Some(&pale));
+
+            assert!(back.forget(&theirs));
+            assert!(back.set_switch(&theirs, None));
+            assert_eq!(back.find(&ours).unwrap().layout_id, "ours");
+            assert_eq!(back.switch_of(&ours), Some(&jade()));
+        }
+    }
+
     #[test]
     fn remember_replaces_and_forget_removes() {
         let mut f = DevicesFile::default();
-        let k = DeviceKey::new(1, Some("S"), 0);
+        let k = wooting(1, Some("S"), 0);
         f.remember(k.clone(), "a".into(), LayoutSource::Check);
         f.remember(k.clone(), "b".into(), LayoutSource::Manual);
-        f.remember(DeviceKey::new(1, None, 0), "c".into(), LayoutSource::Manual);
+        f.remember(wooting(1, None, 0), "c".into(), LayoutSource::Manual);
         assert_eq!(f.devices.len(), 2);
         assert_eq!(f.find(&k).unwrap().layout_id, "b");
         assert!(f.forget(&k));
@@ -262,12 +429,12 @@ mod tests {
     fn json_roundtrip_and_shape() {
         let mut f = DevicesFile::default();
         f.remember(
-            DeviceKey::new(0x1400, Some("S"), 0),
+            wooting(0x1400, Some("S"), 0),
             "wooting-80he-iso".into(),
             LayoutSource::Check,
         );
         f.remember(
-            DeviceKey::new(0x1401, None, 1),
+            wooting(0x1401, None, 1),
             "wooting-two-hesplit".into(),
             LayoutSource::Manual,
         );
@@ -292,7 +459,7 @@ mod tests {
         let f = DevicesFile::from_json(V1).unwrap();
         assert_eq!(f.schema, 2);
         assert!(f.switches.is_empty());
-        let key = DeviceKey::new(5120, Some("S"), 0);
+        let key = wooting(5120, Some("S"), 0);
         assert_eq!(f.find(&key).unwrap().layout_id, "wooting/60he-ansi");
         assert_eq!(f.find(&key).unwrap().source, LayoutSource::Check);
         let json = f.to_json().unwrap();
@@ -305,8 +472,8 @@ mod tests {
 
     #[test]
     fn schema_2_roundtrips_switches_and_per_key_gains() {
-        let key = DeviceKey::new(5120, Some("S"), 0);
-        let other = DeviceKey::new(5121, None, 1);
+        let key = wooting(5120, Some("S"), 0);
+        let other = wooting(5121, None, 1);
         let mut f = DevicesFile::from_json(V1).unwrap();
         let mut with_keys = jade();
         with_keys.keys.insert(
@@ -329,7 +496,7 @@ mod tests {
 
     #[test]
     fn the_layout_and_the_switch_are_kept_apart() {
-        let key = DeviceKey::new(5120, Some("S"), 0);
+        let key = wooting(5120, Some("S"), 0);
         let mut f = DevicesFile::default();
         f.remember(key.clone(), "a".into(), LayoutSource::Check);
         f.set_switch(&key, Some(jade()));
@@ -360,7 +527,7 @@ mod tests {
 
     #[test]
     fn an_invalid_or_repeated_switch_is_left_out_not_fatal() {
-        let key = |n: u32| DeviceKey::new(1, None, n);
+        let key = |n: u32| wooting(1, None, n);
         let mut f = DevicesFile::default();
         let mut bad = jade();
         bad.gains = [0.9, 0.5, 0.5]; // largest is not 1.0
@@ -395,6 +562,8 @@ mod tests {
             // No key to say which board.
             r#"{"switch":{"id":"a/b","name":"n","gains":[1.0,0.7,0.7]}}"#,
             "5",
+            // A vendor id that is none: the entry names no board.
+            r#"{"key":{"vid":70000,"by":"serial","pid":5120,"serial":"S"},"switch":{"id":"a/b","name":"n","gains":[1.0,0.7,0.7]}}"#,
         ] {
             let json = format!(
                 r#"{{"schema":2,"devices":[{{"key":{{"by":"serial","pid":5120,"serial":"S"}},"layout_id":"wooting/60he-ansi","source":"Check"}}],"switches":[{bad},{served}]}}"#

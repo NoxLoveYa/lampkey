@@ -1,6 +1,6 @@
 //! `cargo xtask site`: builds the effects as WebAssembly and gathers what the project site loads
 //! into `site/gen/` (never committed): `effects.wasm`, the keyboard layouts (the generic boards of
-//! `site/layouts` first, then the vendors') with an index, the provider `catalog.json`, and the
+//! `site/layouts` first, then the vendors') with an index, the list of brands `brands.json`, and the
 //! repo's `presets/` folder when it has one, its index with what each preset is made of, and the
 //! list of effects (`site_data.rs`). It also writes the pages of the site, one HTML file per
 //! section of `site/template.html` (`site_pages.rs`), next to the template, and the page with the
@@ -13,6 +13,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+use brands::Brand;
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -37,12 +39,12 @@ pub fn run() -> Res<()> {
     fs::copy(&wasm, gen_dir.join("effects.wasm"))?;
     written.push("effects.wasm".to_string());
     written.extend(copy_layouts(&root, &gen_dir)?);
-    // The supported-hardware list on the page reads the catalog's providers.
-    fs::copy(
-        root.join("catalog").join("catalog.json"),
-        gen_dir.join("catalog.json"),
+    // The brands the page names, in "Which keyboards work?" and over their layouts.
+    fs::write(
+        gen_dir.join("brands.json"),
+        brands_json(brands::BRANDS).to_string(),
     )?;
-    written.push("catalog.json".to_string());
+    written.push("brands.json".to_string());
     copy_dir(
         &presets_source(&root),
         &gen_dir.join("presets"),
@@ -130,57 +132,46 @@ pub(crate) fn build_wasm(root: &Path) -> Res<PathBuf> {
     wasm.ok_or_else(|| "cargo built no effects_wasm .wasm file".into())
 }
 
+/// `gen/brands.json`: of every registered brand, the folder of its layouts and its name, in the registry's order. Not
+/// the catalog's vendors: a brand without a vendor library has no entry there.
+fn brands_json(brands: &[Brand]) -> serde_json::Value {
+    let list: Vec<_> = brands
+        .iter()
+        .map(|b| serde_json::json!({ "id": b.id, "name": b.factory.name() }))
+        .collect();
+    serde_json::json!({ "brands": list })
+}
+
 /// Folder of the vendor-neutral boards; their ids start with this.
 const GENERIC: &str = "generic";
 
 /// Copies every layout file as `layouts/<id>.json` and writes `layouts/index.json`: the generic
-/// boards first (the largest board first, so the default full-size one leads), then the vendors' layouts sorted by name.
+/// boards first (the largest board first, so the default full-size one leads), then the brands' layouts sorted by name.
 fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
     let dst = gen_dir.join("layouts");
     let mut written = Vec::new();
     let mut entries: Vec<(bool, usize, String, String)> = Vec::new(); // (vendor layout, rank, name, id)
-    for src in [
-        root.join("site/layouts"),
-        root.join("crates/provider-wooting/layouts"),
-    ] {
-        for provider in sorted_entries(&src)? {
-            if !provider.is_dir() {
-                continue;
-            }
-            let provider_name = provider.file_name().unwrap().to_string_lossy().into_owned();
-            for file in sorted_entries(&provider)? {
-                if file.extension().is_none_or(|e| e != "json") {
-                    continue;
-                }
-                let id = format!(
-                    "{provider_name}/{}",
-                    file.file_stem().unwrap().to_string_lossy()
-                );
-                let text = fs::read_to_string(&file)?;
-                let json: serde_json::Value =
-                    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-                if json["id"] != id.as_str() {
-                    return Err(
-                        format!("{}: its id is {}, not {id}", file.display(), json["id"]).into(),
-                    );
-                }
-                let name = json["name"]
-                    .as_str()
-                    .ok_or_else(|| format!("{}: no name", file.display()))?;
-                let vendor = provider_name != GENERIC;
-                // generic boards: the more keys, the earlier; vendor layouts all tie and go by name
-                let rank = if vendor {
-                    0
-                } else {
-                    usize::MAX - json["keys"].as_array().map_or(0, Vec::len)
-                };
-                entries.push((vendor, rank, name.to_string(), id.clone()));
-                let out = dst.join(format!("{id}.json"));
-                fs::create_dir_all(out.parent().unwrap())?;
-                fs::write(&out, text)?;
-                written.push(format!("layouts/{id}.json"));
-            }
+    for (id, shown, text) in layout_files(root)? {
+        let json: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("{shown}: {e}"))?;
+        if json["id"] != id.as_str() {
+            return Err(format!("{shown}: its id is {}, not {id}", json["id"]).into());
         }
+        let name = json["name"]
+            .as_str()
+            .ok_or_else(|| format!("{shown}: no name"))?;
+        let vendor = !id.starts_with(&format!("{GENERIC}/"));
+        // generic boards: the more keys, the earlier; vendor layouts all tie and go by name
+        let rank = if vendor {
+            0
+        } else {
+            usize::MAX - json["keys"].as_array().map_or(0, Vec::len)
+        };
+        entries.push((vendor, rank, name.to_string(), id.clone()));
+        let out = dst.join(format!("{id}.json"));
+        fs::create_dir_all(out.parent().unwrap())?;
+        fs::write(&out, text)?;
+        written.push(format!("layouts/{id}.json"));
     }
     entries.sort();
     let list: Vec<_> = entries
@@ -193,6 +184,34 @@ fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
     )?;
     written.push("layouts/index.json".to_string());
     Ok(written)
+}
+
+/// `(id, what an error calls it, text)` of every layout file: the site's own boards in `site/layouts`, then those of
+/// the brands.
+fn layout_files(root: &Path) -> Res<Vec<(String, String, String)>> {
+    let mut files = Vec::new();
+    for provider in sorted_entries(&root.join("site/layouts"))? {
+        if !provider.is_dir() {
+            continue;
+        }
+        let provider_name = provider.file_name().unwrap().to_string_lossy().into_owned();
+        for file in sorted_entries(&provider)? {
+            if file.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let id = format!(
+                "{provider_name}/{}",
+                file.file_stem().unwrap().to_string_lossy()
+            );
+            files.push((id, file.display().to_string(), fs::read_to_string(&file)?));
+        }
+    }
+    for brand in brands::BRANDS {
+        for (id, text) in brands::files(brand.id) {
+            files.push((id.to_owned(), id.to_owned(), text));
+        }
+    }
+    Ok(files)
 }
 
 /// Sorted so the output (and the printed list) is the same on every machine.
@@ -272,6 +291,25 @@ mod tests {
         sorted.sort();
         assert_eq!(names, sorted);
         assert_eq!(written.len(), layouts.len() + 1);
+    }
+
+    #[test]
+    fn the_brand_list_of_the_site_has_every_brand_it_is_given() {
+        use led_core::testing::NamedBrand;
+        static ACME: NamedBrand = NamedBrand {
+            id: "acme-hid",
+            name: "Acme",
+            keys: false,
+        };
+        let wooting = brands::BRANDS.iter().find(|b| b.id == "wooting").unwrap();
+        let all = [Brand { ..*wooting }, ACME.brand("acme")];
+        assert_eq!(
+            brands_json(&all),
+            serde_json::json!({ "brands": [
+                { "id": "wooting", "name": "Wooting" },
+                { "id": "acme", "name": "Acme" },
+            ]})
+        );
     }
 
     #[test]

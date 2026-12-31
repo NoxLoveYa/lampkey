@@ -3,17 +3,31 @@
 //! without a window.
 
 use led_core::{
-    BoardProfile, DeviceId, LayoutStatus, LayoutVariant, RapidTrigger,
+    BoardProfile, Brand, DeviceId, LayoutStatus, LayoutVariant, RapidTrigger,
     device::{DeviceEntry, DeviceStatus, SdkOffer},
 };
 
-/// The sentences of the window that name the brand of keyboards Lampkey can light, and the way to ask for another.
+/// The sentences of the window that name the brands of keyboards Lampkey can light, out of those registered, and the
+/// way to ask for another.
 pub mod brand {
+    use super::Brand;
+
     /// On Lighting, with none there.
-    pub const NONE_FOUND: &str =
-        "No Wooting keyboard found. Lampkey can't light other keyboards yet.";
+    pub fn none_found(brands: &[Brand]) -> String {
+        format!(
+            "No {} keyboard found. Lampkey can't light other keyboards yet.",
+            ::brands::any_of(brands)
+        )
+    }
+
     /// In the keyboard setup, with none there.
-    pub const NONE_TO_SET_UP: &str = "No Wooting keyboard found. Plug one in to set it up.";
+    pub fn none_to_set_up(brands: &[Brand]) -> String {
+        format!(
+            "No {} keyboard found. Plug one in to set it up.",
+            ::brands::any_of(brands)
+        )
+    }
+
     /// The button that opens [`FORM`].
     pub const TELL_US: &str = "Tell us which one you have";
     /// The same beside the long line in a narrow window.
@@ -21,8 +35,33 @@ pub mod brand {
     /// The form for the owners of other keyboards: `.github/ISSUE_TEMPLATE/test-my-keyboard.yml`.
     pub const FORM: &str =
         "https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml";
-    /// Under the switches of Settings, Keys: what all but Caps Lock ask of the keyboard.
-    pub const KEYS_NEED: &str = "The Fn layer, locked keys and profile changes need a Wooting with recent firmware, and only one of its model connected.";
+    /// Under the switches of Settings, Keys: what all but Caps Lock ask of the keyboard. It names the brands whose
+    /// keyboards can tell of their keys or be asked about them.
+    pub fn keys_need(brands: &[Brand]) -> String {
+        let can =
+            ::brands::any_of(brands.iter().filter(|b| {
+                b.factory.key_interface().is_some() || b.factory.fn_interface().is_some()
+            }));
+        // By the first letter: "a UwU", "an Akko".
+        let a = if can.starts_with(['A', 'E', 'I', 'O']) {
+            "an"
+        } else {
+            "a"
+        };
+        format!(
+            "The Fn layer, locked keys and profile changes need {a} {can} with recent firmware, and only one of its \
+             model connected."
+        )
+    }
+}
+
+/// Where a profile is kept as the window says it: in the program of the brand
+/// ([`led_core::provider::ProviderFactory::software`]), else on the keyboard.
+fn saved_in(software: Option<&str>) -> String {
+    match software {
+        Some(software) => format!("in {software}"),
+        None => "on the keyboard".into(),
+    }
 }
 
 /// How a keyboard is, in one sentence, and the one thing to do about it.
@@ -86,7 +125,7 @@ pub fn profile_name(profile: &BoardProfile) -> &str {
 
 /// What a profile has on, in a few words each on one line, and how much light it leaves when that is not all; empty
 /// when there is nothing to say. It says that this is what is saved: the board's live state is not read.
-pub fn profile_facts(profile: &BoardProfile) -> String {
+pub fn profile_facts(profile: &BoardProfile, software: Option<&str>) -> String {
     let rapid = match profile.rapid_trigger {
         RapidTrigger::Off => None,
         RapidTrigger::SomeKeys => Some("Rapid trigger on some keys"),
@@ -104,12 +143,20 @@ pub fn profile_facts(profile: &BoardProfile) -> String {
     if on.is_empty() {
         return String::new();
     }
-    format!("Saved in Wootility: {}", on.join(" \u{b7} "))
+    format!("Saved {}: {}", saved_in(software), on.join(" \u{b7} "))
+}
+
+/// What the Tachyon pill in the bar stands for.
+pub fn tachyon_note(software: Option<&str>) -> String {
+    format!(
+        "Tachyon is on in this profile, as saved {}",
+        saved_in(software)
+    )
 }
 
 /// What the bulb in the bar says while the profile leaves less than the full light: how much is left and where to raise
 /// it; empty otherwise. With Tachyon mode on, Wootility holds the brightness down until the user unlocks it.
-pub fn dimmed_note(profile: &BoardProfile) -> String {
+pub fn dimmed_note(profile: &BoardProfile, software: Option<&str>) -> String {
     let Some(left) = profile.dimmed_to() else {
         return String::new();
     };
@@ -118,9 +165,14 @@ pub fn dimmed_note(profile: &BoardProfile) -> String {
     } else {
         ""
     };
+    let there = match software {
+        Some(_) => "there",
+        None => "in the keyboard's own software",
+    };
     format!(
-        "This profile leaves {left}% of the light, as saved in Wootility. \
-         You can raise its brightness there.{unlock}"
+        "This profile leaves {left}% of the light, as saved {}. \
+         You can raise its brightness {there}.{unlock}",
+        saved_in(software)
     )
 }
 
@@ -142,6 +194,7 @@ pub fn status_text(status: &DeviceStatus) -> &'static str {
         DeviceStatus::UnknownModel => "Model not known",
         DeviceStatus::Disconnected => "Unplugged",
         DeviceStatus::Error(_) => "Not working",
+        DeviceStatus::Refused(_) => "Left alone",
     }
 }
 
@@ -167,7 +220,8 @@ pub fn state(entry: &DeviceEntry) -> State {
             None,
         ),
         DeviceStatus::UnknownModel => State {
-            text: "Connected. The driver does not know this model, so its keys are a plain grid."
+            // The one that does not know it is the vendor's driver, or Lampkey where there is none.
+            text: "Connected. Lampkey does not know this model, so its keys are a plain grid."
                 .into(),
             trouble: false,
             action: None,
@@ -180,6 +234,7 @@ pub fn state(entry: &DeviceEntry) -> State {
             &format!("The keyboard stopped answering. {why}"),
             Some(StateAction::Retry),
         ),
+        DeviceStatus::Refused(why) => trouble(&DeviceStatus::refusal(why), None),
     }
 }
 
@@ -206,6 +261,7 @@ pub fn layout_line(entry: &DeviceEntry) -> LayoutLine {
             name: "Not known yet".into(),
             line: match entry.status {
                 DeviceStatus::SdkMissing => "Needs the driver first",
+                DeviceStatus::Refused(_) => "Left alone",
                 _ => "Needs the keyboard first",
             },
             doubt: false,
@@ -281,6 +337,51 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn a_second_brand_is_named_wherever_the_brands_are() {
+        use led_core::testing::NamedBrand;
+        static ACME: NamedBrand = NamedBrand {
+            id: "acme-hid",
+            name: "Acme",
+            keys: false,
+        };
+        static AKKO: NamedBrand = NamedBrand {
+            id: "akko-hid",
+            name: "Akko",
+            keys: true,
+        };
+        // Wooting and the made-up ones only, however many brands are registered.
+        let wooting = brands::BRANDS.iter().find(|b| b.id == "wooting").unwrap();
+        let both = [wooting.factory, &ACME].map(|factory| Brand {
+            factory,
+            ..ACME.brand("acme")
+        });
+        assert_eq!(
+            brand::none_found(&both),
+            "No Wooting or Acme keyboard found. Lampkey can't light other keyboards yet."
+        );
+        let three = [ACME.brand("acme"), AKKO.brand("akko"), ACME.brand("acme")];
+        assert_eq!(
+            brand::none_to_set_up(&three),
+            "No Acme, Akko or Acme keyboard found. Plug one in to set it up."
+        );
+        // Only those that can tell of their keys are named for what needs it.
+        assert!(brand::keys_need(&three).contains(" need an Akko with recent firmware"));
+        let alone = [Brand { ..*wooting }];
+        assert!(brand::keys_need(&alone).contains(" need a Wooting with recent firmware"));
+        // A brand without a program of its own: its profile is on the keyboard.
+        let profile = BoardProfile {
+            socd: true,
+            brightness: Some(128),
+            ..BoardProfile::default()
+        };
+        let own = led_core::provider::ProviderFactory::software(&ACME);
+        assert!(profile_facts(&profile, own).starts_with("Saved on the keyboard: SOCD"));
+        assert!(dimmed_note(&profile, own).ends_with(
+            "as saved on the keyboard. You can raise its brightness in the keyboard's own software."
+        ));
+    }
 
     pub fn entry(id: &str, status: DeviceStatus, layout_status: LayoutStatus) -> DeviceEntry {
         let layout = !matches!(status, DeviceStatus::SdkMissing | DeviceStatus::Error(_));

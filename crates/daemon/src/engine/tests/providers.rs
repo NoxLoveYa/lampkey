@@ -64,12 +64,18 @@ fn rig_with(catalog: catalog::Catalog, setup: impl FnOnce(&Path)) -> Rig {
     let providers = dir.path().join("providers");
     fs::create_dir_all(&providers).unwrap();
     setup(&providers);
-    let cfg = dir.path().join("cfg");
-    let host = Arc::new(RecordingHost::default());
     let fake = Fake::new(vec![
         board("A", "ansi", LayoutStatus::Exact),
         board("B", "ansi", LayoutStatus::Exact),
     ]);
+    start_over(fake, dir, catalog)
+}
+
+/// The engine of [`rig_with`] over boards and a folder that may have served one before.
+fn start_over(fake: Fake, dir: tempfile::TempDir, catalog: catalog::Catalog) -> Rig {
+    let providers = dir.path().join("providers");
+    let cfg = dir.path().join("cfg");
+    let host = Arc::new(RecordingHost::default());
     let (engine, factory) = spawn_engine_with(&fake, true, |config| {
         config.devices_file = Some(cfg.join("devices.json"));
         config.profiles_dir = Some(cfg.join("profiles"));
@@ -317,6 +323,42 @@ fn a_provider_loads_again_when_the_window_that_unloaded_it_closes() {
     assert_eq!(r.devices()[0].status, DeviceStatus::SdkMissing);
     r.engine.client_gone(r.client.id);
     assert_eq!(r.device("A").status, DeviceStatus::Ready);
+}
+
+// --- a brand without a vendor library ----------------------------------------------------------------------------
+
+#[test]
+fn a_brand_without_a_vendor_library_works_with_nothing_installed() {
+    let without_library = |r: &Rig| {
+        r.factory
+            .no_library
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    // Board A is lit anew, and nothing anywhere offers an install.
+    let works = |r: &Rig| {
+        let device = r.device("A");
+        assert_eq!(device.status, DeviceStatus::Ready);
+        assert_eq!(device.sdk_offer, None);
+        assert_eq!(r.colors("A"), vec![DEFAULT_COLOR; 4]);
+        assert!(r.host.notices.lock().unwrap().is_empty());
+        assert!(last_tray(r).installs.is_empty());
+        assert!(!providers(r).join("installed.json").exists());
+        r.fake.state().writes.clear();
+    };
+    // Such a brand has no catalog entry.
+    let r = rig_with(catalog::embedded().clone(), |_| {});
+    without_library(&r);
+    r.plug("A");
+    works(&r);
+    r.unplug("A");
+    r.plug("A");
+    works(&r);
+
+    r.engine.shutdown();
+    let r = start_over(r.fake, r.dir, catalog::embedded().clone());
+    without_library(&r);
+    r.engine.usb_snapshot(r.present().unwrap());
+    works(&r);
 }
 
 // --- an install from before installed.json (adopted on the first resolve: tested in the catalog crate) ----------

@@ -37,7 +37,8 @@ use crate::{
 /// 18: `Settings::profile_light`.
 /// 19: `BoardProfile::brightness`.
 /// 20: `Request::SetLight` and `Event::Light`.
-pub const PROTOCOL: u32 = 20;
+/// 21: `DeviceStatus::Refused`.
+pub const PROTOCOL: u32 = 21;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -718,9 +719,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_20() {
+    fn protocol_is_21() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 20);
+        assert_eq!(PROTOCOL, 21);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

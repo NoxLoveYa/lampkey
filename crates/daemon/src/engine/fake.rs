@@ -2,7 +2,7 @@
 
 use std::{
     fs::{File, OpenOptions},
-    io::Read,
+    io::{self, Read},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -14,10 +14,10 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    Answered, BoardProfile, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId,
-    KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant, Pending, Provider,
-    ProviderError, Rgb, Settings, VendorHid,
-    provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
+    Answered, BoardProfile, Brand, DeviceId, DeviceInfo, FnInterface, FnLayer, HidAsking, HidBoard,
+    HidBus, KeyDef, KeyId, KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant,
+    Layouts, LightHid, Pending, Provider, ProviderError, RefusedBoard, Rgb, Settings, VendorHid,
+    provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
     raw_input::KeyNeeds,
@@ -175,6 +175,10 @@ pub struct FakeBoard {
     pub lag: u32,
     /// Frames per second the board takes.
     pub max_fps: u16,
+    /// Listed as left alone, with this as why.
+    pub refused: Option<&'static str>,
+    /// What [`Provider::matrix`] says of it.
+    pub matrix: Option<(u8, u8)>,
 }
 
 impl FakeBoard {
@@ -190,6 +194,8 @@ impl FakeBoard {
             visible: false,
             lag: 0,
             max_fps: 60,
+            refused: None,
+            matrix: None,
         }
     }
 
@@ -288,6 +294,17 @@ impl Fake {
     }
 }
 
+/// The fake brand's layout files are the ones the test put in the state.
+impl Layouts for Fake {
+    fn get(&self, id: &str) -> Option<Layout> {
+        self.state().layouts.iter().find(|l| l.id == id).cloned()
+    }
+
+    fn each(&self, visit: &mut dyn FnMut(&Layout)) {
+        self.state().layouts.iter().for_each(visit);
+    }
+}
+
 pub struct FakeProvider {
     fake: Fake,
     /// The library file, held open without share-delete like a loaded DLL: it cannot be renamed or deleted while the
@@ -314,7 +331,7 @@ impl Provider for FakeProvider {
         Ok(state
             .boards
             .iter()
-            .filter(|b| b.visible)
+            .filter(|b| b.visible && b.refused.is_none())
             .map(|b| DeviceInfo {
                 id: b.id(),
                 name: format!("Fake {}", b.key),
@@ -331,27 +348,24 @@ impl Provider for FakeProvider {
             .collect())
     }
 
-    fn layout(&self, id: &str) -> Option<Layout> {
-        self.fake
-            .state()
-            .layouts
-            .iter()
-            .find(|l| l.id == id)
-            .cloned()
-    }
-
-    fn layout_choices(&self, _: &DeviceId) -> Vec<LayoutChoice> {
-        self.fake
-            .state()
-            .layouts
-            .iter()
-            .map(|l| LayoutChoice {
-                id: l.id.clone(),
-                name: l.name.clone(),
-                variant: l.variant,
-                verified: l.verified,
+    fn refused(&self) -> Vec<RefusedBoard> {
+        let state = self.fake.state();
+        let shown = state.boards.iter().filter(|b| b.visible);
+        shown
+            .filter_map(|b| {
+                Some(RefusedBoard {
+                    id: b.id(),
+                    name: format!("Fake {}", b.key),
+                    usb: (VID, b.pid),
+                    why: b.refused?.into(),
+                })
             })
             .collect()
+    }
+
+    fn matrix(&self, dev: &DeviceId) -> Option<(u8, u8)> {
+        let state = self.fake.state();
+        state.boards.iter().find(|b| &b.id() == dev)?.matrix
     }
 
     fn write_frame(
@@ -472,10 +486,14 @@ pub fn spawn_engine_with(
     tweak: impl FnOnce(&mut EngineConfig),
 ) -> (EngineHandle, &'static FakeFactory) {
     let factory = FakeFactory::leak(fake.clone(), installed);
-    let factories: &'static [&'static dyn ProviderFactory] =
-        Box::leak(Box::new([factory as &'static dyn ProviderFactory]));
+    let brands: &'static [Brand] = Box::leak(Box::new([Brand {
+        id: "fake",
+        factory,
+        layouts: Box::leak(Box::new(fake.clone())),
+    }]));
     let mut config = EngineConfig {
-        factories,
+        brands,
+        hid: &NoHid,
         devices_file: None,
         profiles_dir: None,
         settings_file: None,
@@ -493,6 +511,23 @@ pub fn spawn_engine_with(
     };
     tweak(&mut config);
     (EngineHandle::spawn(config).unwrap(), factory)
+}
+
+/// A bus with no keyboard on it: the fake brand drives its boards itself.
+pub struct NoHid;
+
+impl HidBus for NoHid {
+    fn boards(&self, _: &LightHid) -> io::Result<Vec<HidBoard>> {
+        Ok(Vec::new())
+    }
+
+    fn still_there(&self, _: &LightHid, _: &HidBoard) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn open(&self, _: &LightHid, _: &HidBoard) -> io::Result<HidAsking> {
+        Err(io::ErrorKind::NotFound.into())
+    }
 }
 
 /// A host with no tray, no keyboard hook and no logger.
@@ -714,6 +749,9 @@ pub struct FakeFactory {
     /// Loads like the real factory: no `library_override`, the file `installed.json` names is hashed and kept open
     /// while the provider lives. Set before the first USB event.
     pub from_install: AtomicBool,
+    /// A brand with no vendor library, like one driven straight over HID: it loads with none. Set before the first
+    /// USB event.
+    pub no_library: AtomicBool,
     /// The boards can be asked for their `Fn` layer.
     pub tells_fn: AtomicBool,
 }
@@ -725,6 +763,7 @@ impl FakeFactory {
             fake,
             installed: AtomicBool::new(installed),
             from_install: AtomicBool::new(false),
+            no_library: AtomicBool::new(false),
             tells_fn: AtomicBool::new(false),
         }))
     }
@@ -766,12 +805,16 @@ impl ProviderFactory for FakeFactory {
         "fake-rgb"
     }
 
+    fn name(&self) -> &'static str {
+        "Fake"
+    }
+
     fn usb_matches(&self) -> &'static [UsbMatch] {
         &MATCHES
     }
 
     fn library_override(&self) -> Option<LibraryRef> {
-        if self.from_install.load(Ordering::SeqCst) {
+        if self.from_install.load(Ordering::SeqCst) || self.no_library.load(Ordering::SeqCst) {
             return None;
         }
         Some(LibraryRef {
@@ -808,14 +851,23 @@ impl ProviderFactory for FakeFactory {
         (vid, pid & 0xFFF0)
     }
 
-    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(
+        &self,
+        lib: Option<&LibraryRef>,
+        _: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError> {
         if !self.installed.load(Ordering::SeqCst) {
             return Err(ProviderError::NotInstalled);
         }
-        let library = if self.from_install.load(Ordering::SeqCst) {
-            Some(open_checked(lib)?)
-        } else {
+        let library = if self.no_library.load(Ordering::SeqCst) {
             None
+        } else {
+            let lib = lib.ok_or(ProviderError::NotInstalled)?;
+            if self.from_install.load(Ordering::SeqCst) {
+                Some(open_checked(lib)?)
+            } else {
+                None
+            }
         };
         Ok(Box::new(FakeProvider {
             fake: self.fake.clone(),

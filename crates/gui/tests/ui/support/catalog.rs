@@ -74,7 +74,7 @@ pub const DAWN: (&str, &str) = (
 );
 
 pub fn reference_keys() -> usize {
-    provider_wooting::models::load_layout("wooting/two-he-iso")
+    brands::layout("wooting/two-he-iso")
         .expect("the reference layout is embedded")
         .keys
         .len()

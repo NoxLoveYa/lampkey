@@ -224,6 +224,14 @@ impl App {
         s.profile.clone().filter(|_| s.labels_of.as_ref() == shown)
     }
 
+    /// The program of the maker of that keyboard, where its profiles are set, if there is one.
+    fn shown_software(&self) -> Option<&'static str> {
+        let s = self.state.borrow();
+        let shown = s.selected.as_ref().or(s.devices.first().map(|d| &d.id));
+        let entry = s.devices.iter().find(|d| Some(&d.id) == shown)?;
+        brands::factory(&entry.provider)?.software()
+    }
+
     /// Says what the keyboard's profile is and does, for a while. Not over a layout check, a calibration or a dialog.
     fn tell_profile(&self) {
         let busy = matches!(self.page(), KeyboardPage::Check | KeyboardPage::Calibrate)
@@ -235,7 +243,8 @@ impl App {
         };
         let ui = window.global::<KeyboardUi<'_>>();
         ui.set_profile_name(devices::profile_name(&profile).into());
-        ui.set_profile_facts(devices::profile_facts(&profile).into());
+        let facts = devices::profile_facts(&profile, self.shown_software());
+        ui.set_profile_facts(facts.into());
         ui.set_profile_open(true);
         let weak = self.me.clone();
         let end = move || {
@@ -343,6 +352,7 @@ impl App {
         let own = window.global::<LedIcons<'_>>();
         let light_off = self.told_light_off();
         let profile = self.shown_profile();
+        let software = self.shown_software();
         // Another board has no profile to show until it has told its own, so the profile's number tells both.
         let of = profile.as_ref().map(|p| p.id);
         let before = std::mem::replace(&mut self.state.borrow_mut().keyboard.bulb_of, of);
@@ -358,7 +368,7 @@ impl App {
         if let Some(profile) = &profile {
             rows.push(MenuRow {
                 text: format!("Profile: {}", devices::profile_name(profile)).into(),
-                sub: devices::profile_facts(profile).into(),
+                sub: devices::profile_facts(profile, software).into(),
                 icon: own.get_kbd(),
                 gap: true,
                 ..MenuRow::default()
@@ -394,16 +404,19 @@ impl App {
         };
         ui.set_button_text(text.into());
         ui.set_tachyon(profile.as_ref().is_some_and(|p| p.tachyon));
+        ui.set_tachyon_note(devices::tachyon_note(software).into());
         // Switched off, there is no light to leave less of.
         let lit = profile.as_ref().filter(|_| !light_off);
-        let dimmed = lit.map(devices::dimmed_note).unwrap_or_default();
+        let dimmed = lit
+            .map(|p| devices::dimmed_note(p, software))
+            .unwrap_or_default();
         // The note was opened about the profile before, also where its words are the same.
         if other_profile || dimmed.is_empty() {
             ui.set_bulb_note(BulbNote::Closed);
         }
         ui.set_dimmed(dimmed.into());
         let tip = profile.as_ref().map(|p| {
-            let facts = devices::profile_facts(p);
+            let facts = devices::profile_facts(p, software);
             let parts = [devices::profile_name(p), &facts];
             let told: Vec<_> = parts.into_iter().filter(|s| !s.is_empty()).collect();
             format!("Profile: {}", told.join(" \u{b7} "))

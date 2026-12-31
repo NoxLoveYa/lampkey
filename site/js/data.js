@@ -111,26 +111,29 @@ export async function loadLayoutList() {
   return idx.layouts;
 }
 
-/** The vendors of the signed provider catalog (gen/catalog.json), in catalog order; [] when it cannot be read. */
-export async function loadVendors() {
+/**
+ * gen/brands.json, made by `cargo xtask site` from the app's registry of brands: each `{ id, name }`, `id` the folder of
+ * its layout ids, in the registry's order; [] when it cannot be read.
+ */
+export async function loadBrands() {
   try {
-    const cat = JSON.parse(await getText('gen/catalog.json', INDEX_LIMIT));
-    const names = (Array.isArray(cat.providers) ? cat.providers : []).map((p) => (p && typeof p.vendor === 'string' ? p.vendor.trim() : '')).filter(Boolean);
-    return [...new Set(names)];
+    const { brands } = JSON.parse(await getText('gen/brands.json', INDEX_LIMIT));
+    return (Array.isArray(brands) ? brands : []).filter((b) => text(b?.id) && text(b?.name));
   } catch {
     return [];
   }
 }
 
 /**
- * The layout list as picker groups: the generic boards first, then one group per vendor (the folder of the id;
- * its name is the first word of the first layout's name). Each group: { key, title, layouts }.
+ * The layout list as picker groups: the generic boards first, then one group per brand (the folder of the id), named as
+ * `brands` ([`loadBrands`]) does, else by the first word of the first layout's name. Each group: { key, title, layouts }.
  */
-export function groupLayouts(list) {
+export function groupLayouts(list, brands) {
   const groups = new Map();
   for (const l of list) {
     const key = l.id.split('/')[0];
-    if (!groups.has(key)) groups.set(key, { key, title: key === 'generic' ? 'Generic boards' : (l.name || key).split(' ')[0], layouts: [] });
+    const title = () => brands.find((b) => b.id === key)?.name ?? (l.name || key).split(' ')[0];
+    if (!groups.has(key)) groups.set(key, { key, title: key === 'generic' ? 'Generic boards' : title(), layouts: [] });
     groups.get(key).layouts.push(l);
   }
   return [...groups.values()];

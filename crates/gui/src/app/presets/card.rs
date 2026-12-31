@@ -139,8 +139,7 @@ pub(super) fn getting_text(percent: u8) -> String {
 
 /// "60HE+": the model without its maker, as a person says it.
 pub(crate) fn board_name(layout: &Layout) -> &str {
-    let model = layout.model.as_str();
-    model.strip_prefix("Wooting ").unwrap_or(model)
+    brands::short_model(&layout.model)
 }
 
 /// What is worked out once per preset and keyboard.

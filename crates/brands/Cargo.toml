@@ -1,0 +1,27 @@
+[package]
+name = "brands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+led-core.workspace = true
+# One line per brand; the other line is in src/lib.rs.
+provider-wooting.workspace = true
+# Unpacks the layout files; in the program already, with this backend, for `catalog`'s `zip`.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[dev-dependencies]
+# Only the hw example: the keyboards as the daemon reaches them, and what the provider logs.
+log.workspace = true
+platform.workspace = true
+# Only the contract test: the stand-in bus, and the catalog's USB ids.
+led-core = { workspace = true, features = ["testing"] }
+catalog.workspace = true
+
+[build-dependencies]
+# Packs the layout files.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
