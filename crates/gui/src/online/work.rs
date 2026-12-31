@@ -5,7 +5,7 @@
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -59,6 +59,8 @@ pub struct Backend {
     pub index_url: String,
     /// `<files_url>/<commit>/presets/<id>.json`.
     pub files_url: String,
+    /// Taken by a refresh while it writes the cache.
+    pub writing: Mutex<()>,
 }
 
 impl Backend {
@@ -84,6 +86,7 @@ impl Backend {
             cache: Cache::new(dir),
             index_url,
             files_url,
+            writing: Mutex::default(),
         }
     }
 

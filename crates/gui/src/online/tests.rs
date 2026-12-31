@@ -320,6 +320,63 @@ fn a_cancelled_download_ends_as_offline_and_keeps_nothing() {
     assert!(rig.env.stored().is_empty());
 }
 
+/// GitHub as `net` has it, but the refresh is cancelled while it is answered: the list at its end, a 404 at once.
+struct CancelledMeanwhile(Arc<FakeNet>, crate::sdk::backend::Cancel);
+
+impl catalog::Transport for CancelledMeanwhile {
+    fn get(&self, url: &str) -> Result<catalog::Response, catalog::FetchError> {
+        let cancel = self.1.clone();
+        let stop = move || cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        match self.0.get(url) {
+            Ok(mut response) => {
+                response.body = Box::new(AtItsEnd(response.body, Box::new(stop)));
+                Ok(response)
+            }
+            Err(e) => {
+                stop();
+                Err(e)
+            }
+        }
+    }
+}
+
+struct AtItsEnd(Box<dyn std::io::Read + Send>, Box<dyn Fn() + Send>);
+
+impl std::io::Read for AtItsEnd {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        if n == 0 {
+            (self.1)();
+        }
+        Ok(n)
+    }
+}
+
+/// The presets were left, or Stop: what that refresh brings must not replace or clear what a newer one stored.
+#[test]
+fn a_cancelled_refresh_writes_nothing() {
+    let rig = Rig::new();
+    rig.net.put(&published());
+    rig.refresh();
+    let newer = rig.env.cached_index().unwrap();
+    for older in [Some(publish(&[TIDE])), None] {
+        match &older {
+            Some(p) => rig.net.put(p),
+            None => rig.net.missing(fixture::INDEX_URL),
+        }
+        let cancel = Rig::cancel();
+        let backend = Backend::new(
+            Arc::new(CancelledMeanwhile(rig.net.clone(), cancel.clone())),
+            rig._dir.path().join("presets"),
+            fixture::INDEX_URL.into(),
+            fixture::FILES_URL.into(),
+        );
+        job::refresh_index(&backend, &cancel, 9_000);
+        assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(rig.env.cached_index().unwrap(), newer);
+    }
+}
+
 /// Against the real repository: `cargo test -p gui -- --ignored live`. Needs a connection; until the first presets
 /// are pushed the server answers 404, which is a good outcome too.
 #[test]
