@@ -89,11 +89,10 @@ pub struct Form {
 
 /// Reads the body as GitHub writes a form: a `### Label` line, then the value.
 pub fn read_form(body: &str) -> Form {
-    let body = body.replace("\r\n", "\n");
-    let preset = section(&body, "Preset").map(unfence).unwrap_or_default();
+    let preset = section(body, "Preset").map(unfence).unwrap_or_default();
     // The one line under the heading that is not blank, from its first column: not in a code block, a quote or a
     // comment, and with nothing beside it that takes it back.
-    let cc0 = section(&body, "Licence").is_some_and(|lines| {
+    let cc0 = section(body, "Licence").is_some_and(|lines| {
         let mut filled = lines.iter().filter(|l| !l.trim().is_empty());
         let (Some(line), None) = (filled.next(), filled.next()) else {
             return false;
@@ -105,37 +104,68 @@ pub fn read_form(body: &str) -> Form {
     Form { preset, cc0 }
 }
 
-/// The lines under the first heading `### name` that stands outside a code block, up to the next one that does.
-fn section<'a>(body: &'a str, name: &str) -> Option<Vec<&'a str>> {
+/// The fence a line opens or closes, as Markdown has it: three or more of ` or ~, after at most three spaces. Its
+/// character, its length and whether nothing follows it.
+fn fence_of(line: &str) -> Option<(char, usize, bool)> {
+    let start = line.trim_start_matches(' ');
+    let mark @ ('`' | '~') = start.chars().next()? else {
+        return None;
+    };
+    let run = start.chars().take_while(|&c| c == mark).count();
+    (line.len() - start.len() <= 3 && run >= 3).then(|| (mark, run, start.trim_end().len() == run))
+}
+
+/// `line` without what stands in an HTML comment, which nobody sees; `inside` says whether one is open, from line to
+/// line. One that is never closed hides all that follows it.
+fn seen(line: &str, inside: &mut bool) -> String {
+    let (mut seen, mut rest) = (String::new(), line);
+    while let Some((before, after)) = rest.split_once(if *inside { "-->" } else { "<!--" }) {
+        if !*inside {
+            seen.push_str(before);
+        }
+        (rest, *inside) = (after, !*inside);
+    }
+    if !*inside {
+        seen.push_str(rest);
+    }
+    seen
+}
+
+/// The lines under the first heading `### name` that stands outside a code block, up to the next one that does, all as
+/// a person sees them: what a comment hides is not there, and inside a code block `<!--` is text.
+fn section(body: &str, name: &str) -> Option<Vec<String>> {
     // The fence of the code block the line is in: its character and length.
     let mut fence: Option<(char, usize)> = None;
-    let mut found: Option<Vec<&str>> = None;
+    let mut comment = false;
+    let mut found: Option<Vec<String>> = None;
     for line in body.lines() {
-        if fence.is_none() && line.starts_with("### ") {
-            if found.is_some() {
-                break;
-            }
-            if line[4..].trim() == name {
-                found = Some(Vec::new());
-            }
-            continue;
-        }
-        // As Markdown has it: three or more of ` or ~, after at most three spaces.
-        let start = line.trim_start_matches(' ');
-        if line.len() - start.len() <= 3
-            && let Some(mark @ ('`' | '~')) = start.chars().next()
-        {
-            let run = start.chars().take_while(|&c| c == mark).count();
-            match fence {
-                None if run >= 3 => fence = Some((mark, run)),
-                Some((open, length))
-                    if mark == open && run >= length && start.trim_end().len() == run =>
-                {
+        let line = match fence {
+            Some((open, length)) => {
+                if fence_of(line).is_some_and(|(m, run, bare)| m == open && run >= length && bare) {
                     fence = None;
                 }
-                _ => {}
+                line.to_owned()
             }
-        }
+            None => match fence_of(line).filter(|_| !comment) {
+                Some((mark, run, _)) => {
+                    fence = Some((mark, run));
+                    line.to_owned()
+                }
+                None => {
+                    let line = seen(line, &mut comment);
+                    if let Some(heading) = line.strip_prefix("### ") {
+                        if found.is_some() {
+                            break;
+                        }
+                        if heading.trim() == name {
+                            found = Some(Vec::new());
+                        }
+                        continue;
+                    }
+                    line
+                }
+            },
+        };
         if let Some(lines) = &mut found {
             lines.push(line);
         }
@@ -144,11 +174,11 @@ fn section<'a>(body: &'a str, name: &str) -> Option<Vec<&'a str>> {
 }
 
 /// The text without the blank lines and code fences around it (the form's, and one pasted along with the text).
-fn unfence(lines: Vec<&str>) -> String {
+fn unfence(lines: Vec<String>) -> String {
     // Narrows a slice: a body of thousands of blank lines or fences costs one pass.
     let mut lines = lines.as_slice();
     loop {
-        let filled = |l: &&str| !l.trim().is_empty();
+        let filled = |l: &String| !l.trim().is_empty();
         let start = lines.iter().position(filled).unwrap_or(lines.len());
         let end = lines.iter().rposition(filled).map_or(start, |i| i + 1);
         match &lines[start..end] {
@@ -206,10 +236,25 @@ mod tests {
             // The heading and the line in a block of tildes, or of an indented fence, that another heading ends.
             format!("~~~\n### Licence\n{ticked}\n### End\n~~~\n"),
             format!("  ```\n### Licence\n{ticked}\n### End\n  ```\n"),
+            // Hidden in a comment that opens before the heading, also one that is never closed.
+            format!("<!--\n### Licence\n{ticked}\n### End -->"),
+            format!("Hello <!--\n\n### Licence\n{ticked}"),
         ] {
             assert!(!read_form(&bad).cc0, "{bad}");
         }
         assert!(read_form(&format!("{}\n\n  \n", body())).cc0);
+        // What can be seen beside a comment counts.
+        assert!(read_form(&format!("{} <!-- ok -->\n<!--\nno\n-->", body())).cc0);
+    }
+
+    #[test]
+    fn a_preset_nobody_sees_is_not_read_and_a_comment_mark_in_code_is_text() {
+        let hidden = "<!--\n### Preset\n{\"hidden\":1}\n### X\n-->\n### Preset\n\n```\n{\"a\":\"<!--\"}\n```\n";
+        assert_eq!(read_form(hidden).preset, "{\"a\":\"<!--\"}");
+        assert_eq!(
+            read_form("### Preset\n<!-- {} -->{\"b\":2}\n").preset,
+            "{\"b\":2}"
+        );
     }
 
     /// The form that people fill in asks for the same sentence.

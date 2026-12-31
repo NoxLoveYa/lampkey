@@ -13,8 +13,8 @@ use led_core::preset_index::sha256_hex;
 use serde_json::{Value, json};
 
 /// Answers `gh api` from the files of `$GH_FIXTURES` (`<path without repos/o/r/, / as _>`, `….error` for a failure,
-/// `….then` for a script that runs as it is asked) and writes down in `log` what would be changed. A list of runs is
-/// filtered by `status` and `actor` and ends at 1,000, as GitHub's does.
+/// `….then` for a script that runs as it is asked), writes down in `log` what would be changed and in `asked` what
+/// was read.
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 log() { printf '%s\n' "$*" >> "$GH_FIXTURES/log"; }
@@ -29,14 +29,14 @@ if [[ $1 == issue ]]; then
   exit 0
 fi
 shift
-method=GET path= filter= status= actor=
+method=GET path= filter=
 while (($#)); do
   case $1 in
     -X) method=$2; shift ;;
     --jq) filter=$2; shift ;;
-    -f) case $2 in status=*) status=${2#*=} ;; actor=*) actor=${2#*=} ;; esac; shift ;;
-    -F | -H) shift ;;
+    -f | -F | -H) shift ;;
     repos/*) path=${1#repos/o/r/} ;;
+    graphql) path=graphql ;;
   esac
   shift
 done
@@ -47,14 +47,10 @@ if [[ -f $GH_FIXTURES/$name.error ]]; then
   exit 1
 fi
 if [[ $method == DELETE ]]; then log "label -${path##*/}"; exit 0; fi
-if [[ $method == POST ]]; then log "post $path"; exit 0; fi
+printf '%s\n' "$name" >> "$GH_FIXTURES/asked"
 if [[ -f $GH_FIXTURES/$name.then ]]; then bash "$GH_FIXTURES/$name.then"; fi
 test -f "$GH_FIXTURES/$name" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-if [[ $name == *_runs ]]; then
-  jq --arg s "$status" --arg a "$actor" '{workflow_runs: [.workflow_runs[]
-    | select(($s == "" or .status == $s or .conclusion == $s) and ($a == "" or .actor.login == $a))][:1000]}' \
-    "$GH_FIXTURES/$name" | jq -r "$filter"
-elif [[ -n $filter ]]; then jq -r "$filter" "$GH_FIXTURES/$name"
+if [[ -n $filter ]]; then jq -r "$filter" "$GH_FIXTURES/$name"
 else cat "$GH_FIXTURES/$name"
 fi
 "#;
@@ -108,13 +104,14 @@ struct Rig {
     bash: PathBuf,
 }
 
-/// What a step did: whether it ended well, its outputs, and what it changed on GitHub.
+/// What a step did: whether it ended well, its outputs, what it changed on GitHub and what it printed.
 #[derive(Debug)]
 #[expect(dead_code, reason = "`stderr` is shown when a test fails")]
 struct Step {
     ok: bool,
     out: BTreeMap<String, String>,
     log: String,
+    said: String,
     stderr: String,
 }
 
@@ -132,8 +129,6 @@ impl Rig {
         }
         fs::write(rig.path("gitconfig"), "").unwrap();
         rig.tool("gh", FAKE_GH);
-        // Nothing to wait for here.
-        rig.tool("sleep", "#!/usr/bin/env bash\n");
         if cfg!(windows) {
             // Windows' jq ends lines with CR LF unless told otherwise.
             rig.tool(
@@ -190,7 +185,7 @@ impl Rig {
 
     fn issue(&self, edit: impl FnOnce(&mut Value)) {
         let mut issue = json!({
-            "id": 7, "number": 3, "body": BODY, "state": "open", "locked": false, "labels": [{"name": "preset"}],
+            "id": 7, "node_id": "I_7", "number": 3, "body": BODY, "state": "open", "locked": false, "labels": [{"name": "preset"}],
             "repository_url": "https://api.github.com/repos/o/r", "user": {"login": "mika"},
         });
         edit(&mut issue);
@@ -263,6 +258,7 @@ impl Rig {
         let (output, log) = (self.path("output"), self.path("gh/log"));
         fs::write(&output, "").unwrap();
         fs::write(&log, "").unwrap();
+        fs::write(self.path("gh/asked"), "").unwrap();
         let mut command = Command::new(&self.bash);
         command
             .args(["-c", WRAP, &slashed(script)])
@@ -301,12 +297,33 @@ impl Rig {
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
             log: fs::read_to_string(log).unwrap(),
+            said: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         }
     }
 
     fn script(&self, name: &str, more: &[(&str, &str)]) -> Step {
         self.step(&root().join(".github/scripts/preset").join(name), more)
+    }
+
+    /// From here on the steps' `git verb` fails; `None` mends it.
+    fn break_git(&self, verb: Option<&str>) {
+        let Some(verb) = verb else {
+            fs::remove_file(self.path("bin/git")).unwrap();
+            return;
+        };
+        let found = Command::new(&self.bash)
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap();
+        let git = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+        self.tool(
+            "git",
+            &format!(
+                "#!/usr/bin/env bash\n[[ \" $* \" != *\" {verb} \"* ]] || {{ echo 'git: broken' >&2; exit 128; }}\n\
+                 exec '{git}' \"$@\"\n"
+            ),
+        );
     }
 
     fn result(step: &Step) -> &str {
@@ -335,6 +352,16 @@ fn an_approval_commits_once_and_a_run_after_it_goes_on_from_the_record() {
     let first = rig.script("publish.sh", &[]);
     assert!(first.ok, "{first:?}");
     assert_eq!(Rig::result(&first), "published", "{first:?}");
+    let asked = fs::read_to_string(rig.path("gh/asked")).unwrap();
+    let asked: Vec<&str> = asked.lines().collect();
+    assert_eq!(
+        asked[asked.len() - 3..],
+        [
+            "issues_comments_5",
+            "collaborators_owner_permission",
+            "issues_3"
+        ]
+    );
     assert_eq!(first.out["id"], "effect/harbour-road");
     assert_eq!(first.out["sha"], sha256_hex(PRESET.as_bytes()));
     assert_eq!(rig.main_log(), [SUBJECT, "first"]);
@@ -440,7 +467,7 @@ fn a_main_taken_back_during_the_step_is_not_brought_forward() {
 #[test]
 fn what_takes_an_approval_back() {
     type Change = fn(&Rig);
-    let changes: [(&str, Change); 16] = [
+    let changes: [(&str, Change); 17] = [
         ("a bot's comment", |r| {
             r.comment(|c| c["user"]["type"] = "Bot".into())
         }),
@@ -471,6 +498,10 @@ fn what_takes_an_approval_back() {
             r.comment(|c| c["updated_at"] = "2026-12-30T11:00:00Z".into())
         }),
         ("another code", |r| r.approve("another preset")),
+        ("comment deleted while the history is read", |r| {
+            let gone = "printf 404 > \"$GH_FIXTURES/issues_comments_5.error\"\n";
+            fs::write(r.path("gh/issues_3_events.then"), gone).unwrap();
+        }),
         ("approver may not write", |r| {
             r.fixture(
                 "collaborators_owner_permission",
@@ -596,14 +627,15 @@ fn only_a_line_of_someone_who_may_write_goes_on() {
 fn a_reply_goes_only_to_the_text_it_is_about() {
     let Some(rig) = Rig::new() else { return };
     let files = "https://github.com/o/r/actions/runs/1/artifacts/2";
-    let reply = || rig.script("reply.sh", &[]);
+    // As the timer's run knows the issue: by its node id.
+    let reply = || rig.script("reply.sh", &[("ISSUE_ID", "I_7")]);
     let said = reply();
     assert!(said.ok, "{said:?}");
     for line in [
         "comment: what the check says",
         files,
-        "label +checked",
-        "label +preset",
+        "label +preset,checked",
+        "label -needs-fix",
     ] {
         assert!(said.log.contains(line), "{line}: {said:?}");
     }
@@ -611,6 +643,219 @@ fn a_reply_goes_only_to_the_text_it_is_about() {
     assert_eq!(reply().log, "");
     rig.issue(|i| i["state"] = "closed".into());
     assert_eq!(reply().log, "");
+}
+
+/// An issue as the search of waiting.sh gives it, opened at minute `opened`.
+fn found(number: u64, author: &str, opened: u64, comments: &[Value]) -> Value {
+    json!({
+        "number": number, "id": format!("I_{number}"), "author": {"login": author}, "createdAt": minute(opened),
+        "lastEditedAt": null, "locked": false, "labels": {"nodes": [{"name": "preset"}]},
+        "comments": {"nodes": comments},
+    })
+}
+
+fn minute(n: u64) -> String {
+    format!("2026-12-30T10:{n:02}:00Z")
+}
+
+#[test]
+fn a_run_takes_the_three_presets_that_wait_longest_one_an_author() {
+    let Some(rig) = Rig::new() else { return };
+    let by = |kind: &str, at| json!({"createdAt": minute(at), "author": {"__typename": kind, "login": "github-actions"}});
+    let edited = |mut issue: Value, at| {
+        issue["lastEditedAt"] = minute(at).into();
+        issue
+    };
+    let with = |mut issue: Value, field: &str, value: Value| {
+        issue[field] = value;
+        issue
+    };
+    let old = json!([
+        found(1, "ann", 1, &[]),
+        found(2, "ann", 2, &[]),
+        found(3, "bob", 3, &[by("Bot", 4)]),
+        edited(found(4, "cid", 1, &[by("Bot", 5)]), 3),
+        with(
+            found(5, "dee", 1, &[]),
+            "labels",
+            json!({"nodes": [{"name": "published"}]})
+        ),
+        with(found(6, "eve", 1, &[]), "locked", true.into()),
+        // Someone who calls themselves so is not the bot.
+        found(8, "fay", 8, &[by("User", 9)]),
+    ]);
+    // Edited after the bot's answer, and a stranger's word since: it waits from the edit on.
+    let again = edited(found(7, "gil", 0, &[by("Bot", 2), by("User", 8)]), 7);
+    let new = json!([
+        found(9, "hal", 9, &[]),
+        found(8, "fay", 8, &[by("User", 9)]),
+        again
+    ]);
+    rig.fixture(
+        "graphql",
+        &json!({"data": {"old": {"nodes": old}, "new": {"nodes": new}}}),
+    );
+    let pick = |asked: &str| rig.script("waiting.sh", &[("ASKED", asked)]);
+    let step = pick("");
+    assert_eq!(
+        step.out.get("issues").map(String::as_str),
+        Some(r#"[{"number":1,"id":"I_1"},{"number":7,"id":"I_7"},{"number":8,"id":"I_8"}]"#),
+        "{step:?}"
+    );
+    // By hand: that issue, whatever the lists say.
+    let by_hand = pick("3");
+    assert_eq!(
+        by_hand.out.get("issues").map(String::as_str),
+        Some(r#"[{"number":3,"id":"I_7"}]"#),
+        "{by_hand:?}"
+    );
+    rig.fails("graphql", 502);
+    let down = pick("");
+    assert!(!down.ok && down.out.is_empty(), "{down:?}");
+}
+
+#[test]
+fn a_check_that_fails_is_answered_and_stops_no_other() {
+    let Some(rig) = Rig::new() else { return };
+    // cargo: fails for issue 5, passes the others, and has no token.
+    rig.tool(
+        "cargo",
+        "#!/usr/bin/env bash\n[[ -z ${GH_TOKEN-} ]] || exit 3\nwhile [[ $1 != --event ]]; do shift; done\n\
+         [[ $2 != *issue-5.json ]] || exit 101\nmkdir -p \"$4\" && echo passed > \"$4/report.json\"\n",
+    );
+    rig.fixture("issues_5", &json!({"body": "five"}));
+    rig.fails("issues_9", 502);
+    let out = slashed(&rig.path("temp/out"));
+    let issues = r#"[{"number":9},{"number":5},{"number":3}]"#;
+    let step = rig.script("check.sh", &[("ISSUES", issues), ("OUT", &out)]);
+    assert!(step.ok, "{step:?}");
+    let made = |file: &str| fs::read_to_string(rig.path("temp/out").join(file));
+    assert_eq!(made("3/report.json").unwrap(), "passed\n", "{step:?}");
+    let report: Value = serde_json::from_str(&made("5/report.json").unwrap()).unwrap();
+    assert_eq!(
+        report,
+        json!({"status": "refused", "body_sha256": sha256_hex(b"five")})
+    );
+    assert!(
+        made("5/comment.md")
+            .unwrap()
+            .contains("could not be checked")
+    );
+    // GitHub did not answer for 9: nothing is said of it, now or by the job that answers.
+    assert!(!rig.path("temp/out/9").exists());
+    let reply = rig.script("reply.sh", &[("IN", &format!("{out}/9"))]);
+    assert!(reply.ok && reply.log.is_empty(), "{reply:?}");
+}
+
+/// Commits `text` as the preset with a record of issue 7, written and committed by the bot or by someone else.
+fn record(rig: &Rig, (author, committer): (bool, bool), text: &str, more: &str) {
+    let path = "presets/effect/harbour-road.json";
+    let who = |bot: bool| match bot {
+        true => (
+            "github-actions[bot]",
+            "41898282+github-actions[bot]@users.noreply.github.com",
+        ),
+        false => ("m", "m@example.com"),
+    };
+    fs::write(rig.path("work").join(path), text).unwrap();
+    rig.git("work", &["add", "--", path]);
+    let (name, email) = who(committer);
+    let written = who(author);
+    let trailers = format!(
+        "Preset-Issue: 7\nPreset-Approval: 5\nPreset-Path: {path}\nPreset-SHA256: {}{more}",
+        sha256_hex(text.as_bytes())
+    );
+    rig.git(
+        "work",
+        &[
+            "-c",
+            &format!("user.name={name}"),
+            "-c",
+            &format!("user.email={email}"),
+            "commit",
+            "-q",
+            "--author",
+            &format!("{} <{}>", written.0, written.1),
+            "-m",
+            "a preset",
+            "-m",
+            &trailers,
+        ],
+    );
+    rig.git("work", &["push", "-q", "origin", "HEAD:main"]);
+}
+
+#[test]
+fn only_the_bots_own_commit_on_main_is_a_record_and_there_is_one_at_most() {
+    type Commit = fn(&Rig);
+    let none: [(&str, Commit); 5] = [
+        ("a rebased pull request", |r| {
+            record(r, (true, false), PRESET, "")
+        }),
+        ("another author", |r| record(r, (false, true), PRESET, "")),
+        ("a merged branch", |r| {
+            let main = r.git("work", &["rev-parse", "HEAD"]);
+            record(r, (true, true), PRESET, "");
+            let side = r.git("work", &["rev-parse", "HEAD"]);
+            r.git("work", &["reset", "-q", "--hard", &main]);
+            r.git("work", &["merge", "-q", "--no-ff", "-m", "merge", &side]);
+            r.git("work", &["push", "-q", "-f", "origin", "HEAD:main"]);
+        }),
+        ("a trailer twice", |r| {
+            record(r, (true, true), PRESET, "\nPreset-Issue: 7")
+        }),
+        ("a file that was there", |r| {
+            r.commit("work", "presets/effect/harbour-road.json", "{}", "there");
+            record(r, (true, true), PRESET, "");
+        }),
+    ];
+    for (what, commit) in none {
+        let Some(rig) = Rig::new() else { return };
+        commit(&rig);
+        let step = rig.script("published.sh", &[]);
+        assert!(step.ok && step.out.is_empty(), "{what}: {step:?}");
+    }
+    let Some(rig) = Rig::new() else { return };
+    record(&rig, (true, true), PRESET, "");
+    assert!(rig.script("published.sh", &[]).out.contains_key("id"));
+    rig.git("work", &["rm", "-q", "presets/effect/harbour-road.json"]);
+    rig.git("work", &["commit", "-q", "-m", "removed"]);
+    record(&rig, (true, true), PRESET, "");
+    let twice = rig.script("published.sh", &[]);
+    assert!(!twice.ok && twice.out.is_empty(), "{twice:?}");
+}
+
+#[test]
+fn a_git_that_fails_is_never_an_empty_answer() {
+    let Some(rig) = Rig::new() else { return };
+    rig.break_git(Some("rev-parse"));
+    let step = rig.script("publish.sh", &[]);
+    assert!(!step.ok && step.out.is_empty(), "not \"moved\": {step:?}");
+    rig.break_git(None);
+    assert_eq!(Rig::result(&rig.script("publish.sh", &[])), "published");
+    for verb in ["log", "show", "diff-tree", "cat-file", "ls-tree"] {
+        rig.break_git(Some(verb));
+        let step = rig.script("published.sh", &[]);
+        assert!(!step.ok && step.out.is_empty(), "{verb}: {step:?}");
+    }
+}
+
+#[test]
+fn a_notice_says_when_a_pull_request_brings_presets_and_changes_their_checker() {
+    let Some(rig) = Rig::new() else { return };
+    let script = rig.path("beside.sh");
+    fs::write(&script, inline("ci.yml", "beside")).unwrap();
+    let noticed = |file: &str| {
+        fs::create_dir_all(rig.path("work").join(file).parent().unwrap()).unwrap();
+        fs::write(rig.path("work").join(file), "{}").unwrap();
+        rig.git("work", &["add", "-A"]);
+        rig.git("work", &["commit", "-q", "-m", "more"]);
+        let step = rig.step(&script, &[("BASE", "main")]);
+        assert!(step.ok, "{step:?}");
+        step.said.contains("::notice::")
+    };
+    assert!(!noticed("presets/effect/new.json"));
+    assert!(noticed("xtask/src/lib.rs"));
 }
 
 #[test]
@@ -701,160 +946,6 @@ fn inline(workflow: &str, step: &str) -> String {
         .join("\n")
 }
 
-/// `n` runs of `who` that ended as `conclusion`; `in_progress` for one that runs.
-fn ran(who: &str, n: usize, conclusion: &str) -> impl Iterator<Item = Value> {
-    let run = match conclusion {
-        "in_progress" => json!({"status": "in_progress", "actor": {"login": who}}),
-        _ => json!({"status": "completed", "conclusion": conclusion, "actor": {"login": who}}),
-    };
-    std::iter::repeat_n(run, n)
-}
-
-/// An open issue of the author with the labels `labels`.
-fn waits(number: u64, labels: &[&str]) -> Value {
-    let labels: Vec<_> = labels.iter().map(|name| json!({ "name": name })).collect();
-    json!({"number": number, "labels": labels, "body": "### Preset\n"})
-}
-
-#[test]
-fn a_person_and_everyone_together_get_so_many_checks_a_day() {
-    let Some(rig) = Rig::new() else { return };
-    let script = rig.path("gate.sh");
-    fs::write(&script, inline("preset-check.yml", "limit")).unwrap();
-    // The runs of the last day, newest first, and the open issues of the author, this one (3) among them.
-    let gate = |runs: Vec<Value>, others: &[Value], more: &[(&str, &str)]| {
-        rig.fixture(
-            "actions_workflows_preset-check.yml_runs",
-            &json!({ "workflow_runs": runs }),
-        );
-        let mut issues = others.to_vec();
-        issues.push(waits(3, &["preset"]));
-        rig.fixture("issues", &Value::Array(issues));
-        let mut env = vec![("ACTOR", "mika"), ("AUTHOR", "mika")];
-        env.extend_from_slice(more);
-        rig.step(&script, &env)
-    };
-    let goes = |step: &Step| step.out.get("go").map(String::as_str) == Some("true");
-    rig.fails("issues_3_labels_approved", 404);
-    // Mine: 9 that ran and this one. Denied and replaced runs are cancelled, and count for nobody.
-    let mine = || {
-        ran("mika", 1, "in_progress")
-            .chain(ran("mika", 8, "success"))
-            .chain(ran("mika", 1, "failure"))
-            .chain(ran("mika", 30, "cancelled"))
-            .chain(ran("mika", 30, "skipped"))
-    };
-    let within = gate(
-        mine().chain(ran("other", 40, "success")).collect(),
-        &[],
-        &[],
-    );
-    assert!(within.ok && goes(&within), "{within:?}");
-    assert!(within.log.is_empty() || !within.log.contains("comment:"));
-
-    // One person's thousands of runs hide nothing: neither one's own count nor that of the others.
-    let loud = |n| ran("loud", n, "cancelled").chain(ran("loud", n, "skipped"));
-    let many: Vec<_> = ["a", "b", "c", "d", "e", "f"]
-        .iter()
-        .flat_map(|who| ran(who, 10, "success"))
-        .collect();
-    let crowded = gate(
-        loud(1500)
-            .chain(ran("loud", 100, "success"))
-            .chain(mine())
-            .chain(ran("mika", 1, "success"))
-            .collect(),
-        &[],
-        &[],
-    );
-    assert!(!goes(&crowded), "my own 11th: {crowded:?}");
-    let everyone = gate(
-        loud(1500)
-            .chain(ran("mika", 1, "in_progress"))
-            .chain(many)
-            .collect(),
-        &[],
-        &[],
-    );
-    assert!(!goes(&everyone), "{everyone:?}");
-    assert!(everyone.log.contains("post actions/runs/9/cancel"));
-
-    let few = || ran("mika", 1, "in_progress").collect::<Vec<_>>();
-    let published = waits(2, &["preset", "published"]);
-    let older = [waits(1, &[]), published.clone(), waits(2, &["preset"])];
-    let two = gate(few(), &older, &[]);
-    assert!(goes(&two), "{two:?}");
-    // Newer ones that only were refused do not stand in the way of an older one.
-    let refused = [waits(4, &["preset", "needs-fix"]), waits(5, &["preset"])];
-    assert!(goes(&gate(few(), &[&older[..], &refused].concat(), &[])));
-
-    for (what, step, why) in [
-        (
-            "own",
-            gate(ran("mika", 11, "success").collect(), &[], &[]),
-            "10 checks in a day",
-        ),
-        (
-            "everyone",
-            gate(
-                ["a", "b", "c", "d", "e", "f"]
-                    .iter()
-                    .flat_map(|who| ran(who, 10, "success"))
-                    .chain(few())
-                    .collect(),
-                &[],
-                &[],
-            ),
-            "60 presets in a day",
-        ),
-        (
-            "older ones wait",
-            gate(
-                few(),
-                &[waits(1, &[]), waits(2, &["preset"]), waits(0, &["preset"])],
-                &[],
-            ),
-            "3 presets waiting",
-        ),
-        (
-            "an older one reopened",
-            gate(
-                few(),
-                &[
-                    waits(4, &["preset", "checked"]),
-                    waits(5, &["preset", "checked"]),
-                    waits(6, &["preset", "approved"]),
-                ],
-                &[],
-            ),
-            "3 presets waiting",
-        ),
-    ] {
-        assert!(step.ok && !goes(&step), "{what}: {step:?}");
-        for said in [why, "label +needs-fix", "post actions/runs/9/cancel"] {
-            assert!(step.log.contains(said), "{what}: {said}: {step:?}");
-        }
-    }
-
-    // By hand, whatever the day's count, and the id of the issue for the answer.
-    let by_hand = gate(
-        ran("mika", 100, "success").collect(),
-        &[],
-        &[("GITHUB_EVENT_NAME", "workflow_dispatch")],
-    );
-    assert!(goes(&by_hand) && by_hand.out["id"] == "7", "{by_hand:?}");
-
-    rig.fixture(
-        "issues_3_comments",
-        &json!([{"user": {"login": "github-actions[bot]"}, "body": "<!-- lampkey-preset limit -->\nno"}]),
-    );
-    let again = gate(ran("mika", 11, "success").collect(), &[], &[]);
-    assert!(!again.log.contains("comment:"), "{again:?}");
-    rig.fails("issues_3_labels_checked", 500);
-    let down = gate(few(), &[], &[]);
-    assert!(!down.ok && !goes(&down), "{down:?}");
-}
-
 #[test]
 fn the_index_is_pushed_onto_the_head_it_was_built_from_or_not_at_all() {
     let Some(rig) = Rig::new() else { return };
@@ -902,6 +993,11 @@ fn the_index_is_pushed_onto_the_head_it_was_built_from_or_not_at_all() {
     let nothing = push(&current);
     assert!(nothing.ok && nothing.out.is_empty(), "{nothing:?}");
     main_is(&start);
+    // A fetch that fails is not "up to date".
+    rig.break_git(Some("fetch"));
+    let blind = push(&current);
+    assert!(!blind.ok && blind.out.is_empty(), "{blind:?}");
+    rig.break_git(None);
     let stale = push(&current);
     assert!(moved(&stale), "{stale:?}");
 

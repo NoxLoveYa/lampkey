@@ -495,11 +495,13 @@ impl Layer {
         self.enabled && self.opacity > 0.0
     }
 
-    /// Active and not dimmed to black: it gives light as it is. A shared preset holds only such layers, and only such
-    /// a one is taken out on its own: it would then play at the brightness and strength of whoever takes it, with a
-    /// light nobody has seen.
+    /// Active, not dimmed to black and not masked to no key: it gives light as it is. A shared preset holds only such
+    /// layers, and only such a one is taken out on its own: it would then play at the brightness, the strength and on
+    /// the keys of whoever takes it, with a light nobody has seen.
     pub fn is_lit(&self) -> bool {
-        self.is_active() && self.brightness > 0.0
+        self.is_active()
+            && self.brightness > 0.0
+            && self.mask.as_ref().is_none_or(|m| !m.is_empty())
     }
 
     pub fn needs_input(&self) -> bool {

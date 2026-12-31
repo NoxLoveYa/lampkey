@@ -4,7 +4,8 @@
 //! typing, or from one key on a board at rest, is refused; one that needs more typing for it gets a warning in the
 //! review, and the owner decides.
 //!
-//! Each layer is also played on its own, at full brightness and strength: it can be taken out of the preset.
+//! Each layer is also played on its own, at full brightness and strength, and a masked one without its mask too: it,
+//! or its effect, can be taken out of the preset.
 
 use std::{
     collections::BTreeSet,
@@ -77,18 +78,20 @@ fn stages(preset: &Preset) -> Vec<(Layout, Vec<Layer>)> {
         .collect()
 }
 
-/// Layer `index` of `preset` alone at full brightness and strength, on its own layout and [`FEW`].
-fn alone(preset: &Preset, index: usize) -> Vec<(Layout, Vec<Layer>)> {
+/// Layer `index` of `preset` alone at full brightness and strength, on its own layout and [`FEW`], on the keys of its
+/// mask when `masked`, else on all.
+fn alone(preset: &Preset, index: usize, masked: bool) -> Vec<(Layout, Vec<Layer>)> {
     let own = preset.layout.as_ref().map(|l| l.id.as_str());
     own.into_iter()
         .chain(FEW)
         .filter_map(brands::layout)
         .map(|layout| {
-            let layer = Layer {
+            let mut layer = Layer {
                 opacity: 1.0,
                 brightness: 1.0,
                 ..placed(preset, &layout).swap_remove(index)
             };
+            layer.mask = layer.mask.filter(|_| masked);
             (layout, vec![layer])
         })
         .collect()
@@ -98,20 +101,36 @@ fn alone(preset: &Preset, index: usize) -> Vec<(Layout, Vec<Layer>)> {
 pub fn flashes(preset: &Preset) -> Result<Option<String>, String> {
     let end = Instant::now() + LIMIT;
     let left = || end.saturating_duration_since(Instant::now());
-    let warning = said(check(&stages(preset), Scope::SHARED, left()))?;
+    let whole = Scope {
+        light: preset.brightness,
+        ..Scope::SHARED
+    };
+    let warning = said(check(&stages(preset), whole, left()))?;
     // Nobody typing: no key is pressed on a layer alone.
     let idle = Scope {
         typing: 0,
         ..Scope::SHARED
     };
-    for index in 0..preset.layers.len() {
-        said(check(&alone(preset, index), idle, left())).map_err(|why| {
-            format!(
-                "Layer {} on its own, at full brightness and strength, does not pass: a layer can be taken out of a \
-                 preset. {why}",
-                index + 1
-            )
-        })?;
+    for (index, layer) in preset.layers.iter().enumerate() {
+        // A layer is taken with its mask, or its effect alone, which then lies on all keys. Neither run holds the
+        // other: areas in turns count what brightens less what darkens, so a mask can take away what evened it out.
+        let masks: &[bool] = match layer.mask {
+            Some(_) => &[true, false],
+            None => &[false],
+        };
+        for &masked in masks {
+            said(check(&alone(preset, index, masked), idle, left())).map_err(|why| {
+                let without = match (&layer.mask, masked) {
+                    (Some(_), false) => ", without its mask",
+                    _ => "",
+                };
+                format!(
+                    "Layer {} on its own, at full brightness and strength{without}, does not pass: a layer or its \
+                     effect can be taken out of a preset. {why}",
+                    index + 1
+                )
+            })?;
+        }
     }
     Ok(warning)
 }
@@ -301,14 +320,20 @@ mod tests {
             idle: 30,
             typing: 0,
             later: (&[195, 525], 20),
+            light: 1.0,
         };
         const BOARDS: [&str; 3] = ["wooting/60he-ansi", "wooting/80he-ansi", REFERENCE_LAYOUT];
         let mut failed = Vec::new();
         for (id, json) in led_core::preset::builtin() {
-            let mut stages = stages(&preset(json));
+            let preset = preset(json);
+            let mut stages = stages(&preset);
             stages.retain(|s| BOARDS.contains(&s.0.id.as_str()));
             assert_eq!(stages.len(), BOARDS.len(), "{id}");
-            match check(&stages, IDLE, LIMIT) {
+            let shown = Scope {
+                light: preset.brightness,
+                ..IDLE
+            };
+            match check(&stages, shown, LIMIT) {
                 Verdict::Passes => {}
                 Verdict::Flashes(flash) | Verdict::WhileTyping(flash) => {
                     failed.push(format!("{id}: {flash}"))
@@ -344,6 +369,19 @@ mod tests {
         );
         let why = flashes(&dim).unwrap_err();
         assert!(why.starts_with("Layer 1 on its own"), "{why}");
+    }
+
+    /// One key may blink as this does; the effect taken off its mask is the whole board blinking.
+    #[test]
+    fn a_masked_layer_is_also_checked_without_its_mask() {
+        let one_key = preset(
+            r##"{"schema":2,"kind":"effect","name":"Blip","brightness":1.0,"layout":{"id":"wooting/60he-ansi"},
+                "layers":[{"mask":["KeyA"],"effect":{"type":"spectrum","speed":4,"colors":["#000000","#646464",
+                "#000000","#646464","#000000","#646464","#000000","#646464","#000000","#646464","#000000","#646464",
+                "#000000","#646464","#000000","#646464"]}}]}"##,
+        );
+        let why = flashes(&one_key).unwrap_err();
+        assert!(why.contains("without its mask"), "{why}");
     }
 
     #[test]

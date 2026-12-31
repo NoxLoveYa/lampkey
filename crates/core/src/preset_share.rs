@@ -398,6 +398,9 @@ mod tests {
         preset.layers[0].opacity = 1.0;
         preset.layers[0].brightness = 0.0;
         assert_eq!(shared(&preset).layers.len(), 1);
+        preset.layers[0].brightness = 1.0;
+        preset.layers[0].mask = Some([].into());
+        assert_eq!(shared(&preset).layers.len(), 1);
         preset.brightness = 0.0;
         assert!(matches!(
             share_link(&preset),

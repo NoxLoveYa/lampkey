@@ -13,12 +13,14 @@ use super::{
 const TOGETHER: usize = SECOND as usize / 10;
 
 /// The boards areas in turns are counted on: at full light, and dimmed as the app dims (every channel scaled), to
-/// these brightnesses. A board at full light can hide what a dimmed one shows: keys that darken a little hold the
-/// difference of the areas down, until dimmed their change is too small to count.
-const BOARDS: [f32; 7] = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4];
+/// these brightnesses and to the one of the look itself. A board at full light can hide what a dimmed one shows: keys
+/// that darken a little hold the difference of the areas down, until dimmed their change is too small to count.
+const STEPS: [f32; 7] = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4];
+/// [`STEPS`] and the look's own.
+const BOARDS: usize = STEPS.len() + 1;
 
-/// What one key shows on each of [`BOARDS`].
-type Shown = [Sample; BOARDS.len()];
+/// What one key shows on each board.
+type Shown = [Sample; BOARDS];
 /// A rule broken in one frame.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Found {
@@ -54,12 +56,14 @@ struct Seen {
     in_turns: Rule,
     /// For each key, the frame until which it counts as flashing too often.
     over: Vec<u32>,
-    /// For each circle, one for each board of [`BOARDS`]: what takes turns is what one of them shows.
-    circles: Vec<[Circle; BOARDS.len()]>,
+    /// For each circle, one for each board: what takes turns is what one of them shows.
+    circles: Vec<[Circle; BOARDS]>,
 }
 
 pub(super) struct Watch<'a> {
     sight: &'a Sight,
+    /// The brightness of each board, the brightest first.
+    boards: [f32; BOARDS],
     keys: Vec<Key>,
     seen: [Seen; 3],
     /// The last [`TOGETHER`] frames, a sample for each key.
@@ -71,8 +75,11 @@ pub(super) struct Watch<'a> {
 }
 
 impl<'a> Watch<'a> {
-    /// For the board of `keys` keys that `sight` was made of.
-    pub(super) fn new(sight: &'a Sight, keys: usize) -> Self {
+    /// For the board of `keys` keys that `sight` was made of, showing a look at brightness `light`, `0.0..=1.0`.
+    pub(super) fn new(sight: &'a Sight, keys: usize, light: f32) -> Self {
+        let mut boards = [light; BOARDS];
+        boards[1..].copy_from_slice(&STEPS);
+        boards.sort_by(|a, b| b.total_cmp(a));
         let seen = [
             (GENERAL, Rule::General, Rule::GeneralInTurns),
             (RED, Rule::Red, Rule::RedInTurns),
@@ -87,6 +94,7 @@ impl<'a> Watch<'a> {
         });
         Self {
             sight,
+            boards,
             keys: vec![Key::default(); keys],
             seen,
             past: Default::default(),
@@ -98,7 +106,8 @@ impl<'a> Watch<'a> {
 
     /// The colours of `frame`, one for each key: a rule it breaks, one that counts an area before the one of a key.
     pub(super) fn frame(&mut self, frame: u32, colors: &[Rgb]) -> Option<Found> {
-        let shown = |c: Rgb| -> Shown { BOARDS.map(|light| Sample::of(dimmed(c, light))) };
+        let boards = self.boards;
+        let shown = |c: Rgb| -> Shown { boards.map(|light| Sample::of(dimmed(c, light))) };
         if self.now.is_empty() {
             self.now.extend(colors.iter().map(|&c| shown(c)));
         }
@@ -193,7 +202,7 @@ impl Seen {
     /// whichever keys they are. Light that moves across the board brightens as much as it darkens, and the circle's
     /// own light has to go the same way as its keys: many that gain a little as a few lose much is no flash.
     ///
-    /// All of it on each board of [`BOARDS`], each on its own.
+    /// All of it on each board, each on its own.
     fn areas_in_turns(
         &mut self,
         frame: u32,
@@ -208,7 +217,7 @@ impl Seen {
             gained,
         } = scratch;
         let mut found: Option<Found> = None;
-        for board in 0..BOARDS.len() {
+        for board in 0..BOARDS {
             // A change of hue is the same on a dimmed board, and its light grows by less: full light shows all.
             if board > 0 && measure == HUE {
                 break;

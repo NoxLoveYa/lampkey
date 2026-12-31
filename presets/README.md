@@ -42,19 +42,22 @@ Open the menu of your look and pick **Share**. Lampkey shows what will be public
 1. Open [Share a preset](https://github.com/NoxLoveYa/lampkey/issues/new?template=share-preset.yml).
    You need a GitHub account; your GitHub name is public.
 2. Paste the text of the `.json` file into **Preset**, tick the licence box and submit.
-3. A bot checks it in a few minutes and says what to fix. Edit the issue and it is checked again.
+3. A bot checks it within about an hour (GitHub's timer is often late) and says what to fix. Edit the issue's text and
+   it is checked again, within about an hour.
 4. A person looks at it, which can take days. Once approved, the issue is closed and the app shows
    the preset within an hour. The file is named after the preset.
 
-You can have 3 presets waiting at a time, and the bot checks at most 10 a day for one account, 60 for everyone.
+Every half hour the bot checks up to 3 waiting presets, one an account, the longest waiting first.
 
-The form, and CI for a pull request, also refuse a layer that gives no light (the app leaves those out), a preset at
-brightness 0, characters that cannot be seen, and a name that only looks like the name of another preset. They check
-for flashing on every keyboard, with WCAG 2.3.1's general and red flashes besides the rule below. Those two count by
-area: more than 3 a second are allowed only on a few keys at once ([the rules](../docs/PRESETS.md#92-the-bot)).
+The form, and CI for a pull request, also refuse a layer that gives no light or has a mask of no key (the app leaves
+those out), a preset at brightness 0, characters that cannot be seen, and a name that only looks like the name of
+another preset. They check for flashing on every keyboard, with WCAG 2.3.1's general and red flashes besides the rule
+below. Those two count by area: more than 3 a second are allowed only on a few keys at once
+([the rules](../docs/PRESETS.md#92-the-bot)).
 
 - **Refused:** a preset that flashes with nobody typing, or from one press or one held key on a board at rest, also one
-  that goes on flashing by itself after that press, and one with a layer that flashes on its own.
+  that goes on flashing by itself after that press, and one with a layer that flashes on its own, with its mask or
+  without it.
 - **Warned, not refused:** a preset that flashes only while someone types (keys one after another, fast, one key tapped
   3 times a second, or eight keys held at once). The review says how much, and the person who looks at it decides.
   Slower or dimmer changes would take the warning away, if you want to make them.
@@ -64,7 +67,9 @@ area: more than 3 a second are allowed only on a few keys at once ([the rules](.
 1. Fork the repository.
 2. Put the file in `presets/profile/` (a profile preset) or `presets/effect/` (an effect preset).
 3. Open a pull request with **one preset** and nothing else. Do not touch `index.json`.
-4. CI checks the file and tells you what to fix. A maintainer reads it and merges.
+4. CI checks the file and tells you what to fix. A maintainer reads it and merges. CI runs the checker of your pull
+   request, so the maintainer merges a preset only from one that changes files in `presets/` alone: then it is the
+   checker of `main`.
 5. After the merge, a bot refreshes `index.json`. The app shows the preset within an hour.
 
 Check it yourself before you push, from the repository root, with your file committed or not:
@@ -123,8 +128,9 @@ With the form, the bot writes the reason in the issue. For a pull request, CI pr
 | `It flashes a key more than 3 times a second` | Lower the speed, or use colours closer to each other in brightness. |
 | `It flashes, which can trigger seizures` | (Refused.) The message says what flashes, when and about how often. Slow it down, bring its colours closer in brightness (saturated red counts on its own), or take out the layer that flickers. |
 | `Layer N on its own, at full brightness and strength, does not pass` | Change that layer the same way: its strength and brightness in your preset do not count for this. |
+| `… without its mask, does not pass` | The layer's effect flashes on all keys, where anyone who takes it can have it: change the effect, not the mask. |
 | `Flashes while typing.` | (A warning.) Nothing to fix: the preset passed and a person decides. The same changes would take it away. |
-| `Layer N gives no light`, `The brightness of the preset is 0` | Switch the layer on, raise its strength or brightness, or delete it; raise `brightness` of the preset. |
+| `Layer N gives no light`, `The brightness of the preset is 0` | Switch the layer on, raise its strength or brightness, give its mask a key, or delete it; raise `brightness` of the preset. |
 | `Another preset is called that, or what reads like it` | Choose another `name`. |
 | `The same lighting is already in Presets` | Change the look itself, not only its name. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |

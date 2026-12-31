@@ -42,6 +42,8 @@ pub struct Scope {
     /// Also this many seconds from each of these later times on the clock (seconds): where layers that run at their
     /// own speeds have drifted apart.
     pub later: (&'static [u64], u32),
+    /// The brightness of the look, `0.0..=1.0`, which the app dims the board to: one more board to count on.
+    pub light: f32,
 }
 
 impl Scope {
@@ -52,6 +54,7 @@ impl Scope {
         idle: 720,
         typing: 720,
         later: (&[3_600, 86_400, 604_800], 60),
+        light: 1.0,
     };
 }
 
@@ -280,7 +283,7 @@ fn stage(
     }
     let mut worst: Option<Flash> = None;
     for one in runs {
-        if let Some(flash) = run((layers, layout, &sight, &fingers), one, late)? {
+        if let Some(flash) = run((layers, layout, &sight, &fingers, scope.light), one, late)? {
             if part == Part::Calm {
                 return Ok(Some(flash));
             }
@@ -295,14 +298,14 @@ fn stage(
 /// One run: at most `frames` from `from` seconds on the engine's clock. With nobody or one press, the first rule
 /// broken and how bad it gets in the seconds after; with typing, the worst of the whole run.
 fn run(
-    (layers, layout, sight, fingers): (&[Layer], &Layout, &Sight, &Fingers),
+    (layers, layout, sight, fingers, light): (&[Layer], &Layout, &Sight, &Fingers, f32),
     (from, frames, play): (u64, usize, Play),
     late: Late,
 ) -> Result<Option<Flash>, TimeUp> {
     let typing = matches!(play, Play::InTurn | Play::Typing);
     let mut compositor = Compositor::new(layers);
     let grid = KeyGrid::from_layout(layout);
-    let mut watch = Watch::new(sight, grid.len());
+    let mut watch = Watch::new(sight, grid.len(), light);
     // The mean light of the last 7 frames.
     let mut means = [0.0f32; 7];
     let mut t = Duration::from_secs(from);

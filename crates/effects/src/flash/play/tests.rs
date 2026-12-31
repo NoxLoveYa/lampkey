@@ -14,6 +14,7 @@ const SHORT: Scope = Scope {
     idle: 10,
     typing: 20,
     later: (&[], 0),
+    light: 1.0,
 };
 const LONG: Duration = Duration::from_secs(120);
 
@@ -183,6 +184,7 @@ fn a_flash_that_only_shows_later_on_the_clock_is_found() {
         idle: 0,
         typing: 0,
         later: (&[86_400], 5),
+        ..SHORT
     };
     let said = flashing(check(&stage, later, LONG));
     assert!(said.contains("8640"), "{said}");
@@ -196,6 +198,7 @@ fn a_reaction_to_typing_is_also_played_idle_later_on_the_clock() {
         idle: 0,
         typing: 0,
         later: (&[86_400], 5),
+        ..SHORT
     };
     let found = refused(check(&stage, later, LONG));
     assert_eq!(found.hands, Hands::Off, "{found}");

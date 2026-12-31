@@ -10,8 +10,8 @@ pub fn publishable(preset: &Preset) -> Result<(), String> {
     // A layer that gives no light travels unseen: whoever takes it out plays it with a light nobody has checked.
     if let Some(at) = preset.layers.iter().position(|l| !l.is_lit()) {
         return Err(format!(
-            "Layer {} gives no light: it is switched off, or its strength or brightness is 0. A shared preset holds \
-             only layers that give light: give it some or delete it.",
+            "Layer {} gives no light: it is switched off, its strength or brightness is 0, or its mask holds no key. \
+             A shared preset holds only layers that give light: give it some or delete it.",
             at + 1
         ));
     }
