@@ -21,8 +21,11 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
 
+# One run at a time, by hand or by the timer: two would answer the same issue. `queue: max` keeps every waiting one
+# (GitHub keeps only the newest by default), so a timer run does not drop one asked for by hand.
 concurrency:
-  group: preset-check-${{ inputs.issue }}
+  group: preset-check
+  queue: max
 
 jobs:
   waiting:

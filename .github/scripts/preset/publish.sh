@@ -24,12 +24,13 @@ fi
 
 # The files of a job that ran repository code on a stranger's text: these four at most, regular files of a sane size.
 file() { test -f "$IN/$1" -a ! -L "$IN/$1" && test "$(stat -c %s "$IN/$1")" -le "$2"; }
+names=$(ls -A "$IN")
 while IFS= read -r name; do
   case $name in
     report.json | comment.md | preset.json | preview.svg) ;;
     *) echo "unexpected file: $name" >&2; exit 1 ;;
   esac
-done < <(ls -A "$IN")
+done <<< "$names"
 file report.json 4096
 file comment.md 65000
 status=$(jq -er .status "$IN/report.json")
@@ -41,8 +42,9 @@ case $status in
     none "nothing to publish: $(cat "$IN/comment.md")" ;;
   refused | recheck)
     issue_open "$now" || none "not said: the issue takes no replies"
-    [[ $(body_sha256 "$now") == "$(jq -er .body_sha256 "$IN/report.json")" ]] ||
-      none "the issue changed meanwhile: its own check answers"
+    checked=$(jq -er .body_sha256 "$IN/report.json")
+    text=$(body_sha256 "$now")
+    [[ $text == "$checked" ]] || none "the issue changed meanwhile: its own check answers"
     unlabel approved
     if [[ $status == refused ]]; then
       unlabel checked
@@ -122,8 +124,9 @@ may_write "$(jq -er .user.login "$comment")" || none "the approver may not write
 # The issue last, as it is now; then the push.
 issue_open "$now" || none "the issue was withdrawn"
 ! has_label "$now" published || none "the preset of this issue is published already"
-[[ $(body_sha256 "$now") == "$(jq -er .body_sha256 "$IN/report.json")" ]] ||
-  none "the text of the issue changed: its own check answers"
+checked=$(jq -er .body_sha256 "$IN/report.json")
+text=$(body_sha256 "$now")
+[[ $text == "$checked" ]] || none "the text of the issue changed: its own check answers"
 # Never rebased: the names, the sameness and the room were checked on BASE. The lease refuses a main that is no longer
 # BASE, also one taken back to an older commit.
 if ! git push -q --force-with-lease="main:$BASE" origin HEAD:main; then

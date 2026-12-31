@@ -112,7 +112,10 @@ fn fence_of(line: &str) -> Option<(char, usize, bool)> {
         return None;
     };
     let run = start.chars().take_while(|&c| c == mark).count();
-    (line.len() - start.len() <= 3 && run >= 3).then(|| (mark, run, start.trim_end().len() == run))
+    // Backticks with one more behind them on the line are text, as CommonMark has it.
+    let text = mark == '`' && start[run..].contains(mark);
+    (line.len() - start.len() <= 3 && run >= 3 && !text)
+        .then(|| (mark, run, start.trim_end().len() == run))
 }
 
 /// `line` without what stands in an HTML comment, which nobody sees; `inside` says whether one is open, from line to
@@ -239,6 +242,9 @@ mod tests {
             // Hidden in a comment that opens before the heading, also one that is never closed.
             format!("<!--\n### Licence\n{ticked}\n### End -->"),
             format!("Hello <!--\n\n### Licence\n{ticked}"),
+            // Backticks with one more behind them are text, so the next fence opens the block; tildes are not.
+            format!("``` a`b\n```\n### Licence\n{ticked}\n### End\n```\n"),
+            format!("~~~ a`b\n### Licence\n{ticked}\n### End\n~~~\n"),
         ] {
             assert!(!read_form(&bad).cc0, "{bad}");
         }

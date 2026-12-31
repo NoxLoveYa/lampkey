@@ -18,23 +18,25 @@ use serde_json::{Value, json};
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 log() { printf '%s\n' "$*" >> "$GH_FIXTURES/log"; }
+asked_too() { if [[ -f $GH_FIXTURES/$1.then ]]; then bash "$GH_FIXTURES/$1.then"; fi; }
 if [[ $1 == issue ]]; then
   verb=$2
   shift 3
   case $verb in
-    comment) if [[ $1 == --body-file ]]; then log "comment: $(cat "$2")"; else log "comment: $2"; fi ;;
+    comment) if [[ $1 == --body-file ]]; then log "comment: $(cat "$2")"; else log "comment: $2"; fi; asked_too issues_3_comments ;;
     edit) log "label +$2" ;;
     close) log close ;;
   esac
   exit 0
 fi
 shift
-method=GET path= filter=
+method=GET path= filter= body=
 while (($#)); do
   case $1 in
     -X) method=$2; shift ;;
     --jq) filter=$2; shift ;;
-    -f | -F | -H) shift ;;
+    -F) if [[ $2 == body=@* ]]; then body=${2#body=@}; fi; shift ;;
+    -f | -H) shift ;;
     repos/*) path=${1#repos/o/r/} ;;
     graphql) path=graphql ;;
   esac
@@ -46,9 +48,14 @@ if [[ -f $GH_FIXTURES/$name.error ]]; then
   echo "gh: no (HTTP $(cat "$GH_FIXTURES/$name.error"))" >&2
   exit 1
 fi
-if [[ $method == DELETE ]]; then log "label -${path##*/}"; exit 0; fi
+if [[ $method == DELETE ]]; then
+  if [[ $path == */labels/* ]]; then log "label -${path##*/}"; else log "delete $path"; fi
+  exit 0
+fi
+# A comment posted by the API: its id is all a step asks of the answer.
+if [[ -n $body ]]; then log "comment: $(cat "$body")"; asked_too "$name"; echo 99; exit 0; fi
 printf '%s\n' "$name" >> "$GH_FIXTURES/asked"
-if [[ -f $GH_FIXTURES/$name.then ]]; then bash "$GH_FIXTURES/$name.then"; fi
+asked_too "$name"
 test -f "$GH_FIXTURES/$name" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 if [[ -n $filter ]]; then jq -r "$filter" "$GH_FIXTURES/$name"
 else cat "$GH_FIXTURES/$name"
@@ -639,6 +646,34 @@ fn a_reply_goes_only_to_the_text_it_is_about() {
     ] {
         assert!(said.log.contains(line), "{line}: {said:?}");
     }
+    // Edited, or not to be read, once it was last read: the edit may be older than the answer, which no later run
+    // would look behind.
+    rig.issue(|i| i["body"] = "another text".into());
+    fs::rename(rig.path("gh/issues_3"), rig.path("gh/edited")).unwrap();
+    for meanwhile in [
+        "cp \"$GH_FIXTURES/edited\" \"$GH_FIXTURES/issues_3\"\n",
+        "printf 502 > \"$GH_FIXTURES/issues_3.error\"\n",
+    ] {
+        rig.issue(|_| {});
+        // Once: as the answer is posted, not as the comments are read before it.
+        let then = format!("if grep -q ^comment: \"$GH_FIXTURES/log\"; then {meanwhile}fi\n");
+        fs::write(rig.path("gh/issues_3_comments.then"), then).unwrap();
+        let late = reply();
+        assert!(late.ok, "{late:?}");
+        assert!(late.log.contains("delete issues/comments/99"), "{late:?}");
+        assert!(!late.log.contains("label"), "{late:?}");
+    }
+    fs::remove_file(rig.path("gh/issues_3_comments.then")).unwrap();
+    fs::remove_file(rig.path("gh/issues_3.error")).unwrap();
+    // A run again after one that died before the labels finds its answer. A stranger's copy of it is not one.
+    for (login, again) in [("github-actions[bot]", false), ("mika", true)] {
+        let comment = json!({"user": {"login": login}, "body": format!("answer ({files})")});
+        rig.fixture("issues_3_comments", &json!([comment]));
+        let rerun = reply();
+        assert_eq!(rerun.log.contains("comment:"), again, "{login}: {rerun:?}");
+        assert!(rerun.log.contains("label +"), "{login}: {rerun:?}");
+    }
+    rig.fixture("issues_3_comments", &json!([]));
     rig.issue(|i| i["body"] = "another text".into());
     assert_eq!(reply().log, "");
     rig.issue(|i| i["state"] = "closed".into());
@@ -708,6 +743,27 @@ fn a_run_takes_the_three_presets_that_wait_longest_one_an_author() {
         by_hand.out.get("issues").map(String::as_str),
         Some(r#"[{"number":3,"id":"I_7"}]"#),
         "{by_hand:?}"
+    );
+    // Labelled, so answered once, and no answer among the comments given: it is older than all of them, and only an
+    // edit since the oldest is known to be after it.
+    let labelled = |number, author, label: &str| {
+        let issue = found(number, author, 1, &[by("User", 5), by("User", 6)]);
+        with(issue, "labels", json!({"nodes": [{"name": label}]}))
+    };
+    let buried = json!([
+        labelled(1, "ann", "checked"),
+        edited(labelled(2, "bob", "needs-fix"), 4),
+        edited(labelled(3, "cid", "needs-fix"), 7),
+    ]);
+    rig.fixture(
+        "graphql",
+        &json!({"data": {"old": {"nodes": []}, "new": {"nodes": buried}}}),
+    );
+    let thread = pick("");
+    assert_eq!(
+        thread.out.get("issues").map(String::as_str),
+        Some(r#"[{"number":3,"id":"I_3"}]"#),
+        "{thread:?}"
     );
     rig.fails("graphql", 502);
     let down = pick("");
