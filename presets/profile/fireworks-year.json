@@ -6,7 +6,7 @@
             "tags": ["reactive", "colourful", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "fireworks", "speed": 1, "direction": "right",
+    { "effect": { "type": "scene", "scene": "fireworks", "speed": 0.6, "direction": "right",
                   "colors": ["#ffc020", "#ff1f50", "#10c8ff", "#a030ff", "#20ff60"],
                   "settings": { "sparks": 18.0, "reach": 4.5, "stay": 200.0 } }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",
