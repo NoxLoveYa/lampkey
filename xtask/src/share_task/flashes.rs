@@ -314,6 +314,7 @@ mod tests {
     /// It is a sample, to stay within seconds: the small, the middle and the largest board, and 70 s of the clock, with
     /// the moments at which two presets once failed. It does not see a flash on another layout alone, or one that
     /// comes at another moment: scenes never repeat, and one of those two failed for a second every few minutes.
+    /// A preset that failed more rarely than that is also played at a moment of its own.
     #[test]
     fn no_shipped_preset_flashes_with_nobody_typing() {
         const IDLE: Scope = Scope {
@@ -322,6 +323,11 @@ mod tests {
             later: (&[195, 525], 20),
             light: 1.0,
         };
+        // It failed at 33 176.75 s, on the largest of the boards.
+        const RAIN: Scope = Scope {
+            later: (&[33_165], 20),
+            ..IDLE
+        };
         const BOARDS: [&str; 3] = ["wooting/60he-ansi", "wooting/80he-ansi", REFERENCE_LAYOUT];
         let mut failed = Vec::new();
         for (id, json) in led_core::preset::builtin() {
@@ -329,9 +335,13 @@ mod tests {
             let mut stages = stages(&preset);
             stages.retain(|s| BOARDS.contains(&s.0.id.as_str()));
             assert_eq!(stages.len(), BOARDS.len(), "{id}");
+            let scope = match id.to_string().as_str() {
+                "profile/rain-on-the-platform" => RAIN,
+                _ => IDLE,
+            };
             let shown = Scope {
                 light: preset.brightness,
-                ..IDLE
+                ..scope
             };
             match check(&stages, shown, LIMIT) {
                 Verdict::Passes => {}
