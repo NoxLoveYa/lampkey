@@ -81,7 +81,7 @@ export async function effects({ stage }) {
   });
   const apply = () => {
     const layers = layersOf();
-    // a file with settings is of schema 5
+    // a file with settings is of schema 5 at least; the engine here is of the same build and reads them all
     scene.set(JSON.stringify({ schema: layers[0].effect.settings ? 5 : 4, kind: 'profile', name: effect, brightness: 1, layers }));
   };
 

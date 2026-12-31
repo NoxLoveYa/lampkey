@@ -11,7 +11,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Base layer | Every built-in preset (Lampkey's own) stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. Shared and saved presets are free: neither the check nor `Preset::validate` asks them for one. |
-| Format | A preset is a profile file (schema 5 when a layer has `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
+| Format | A preset is a profile file (schema 6 when a layer has a setting added after 1.2.0, else 5 when one has any `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
 | Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), each with the day it was added, ≤ 128 KiB in total (`BUILTIN_LIMIT`). Shared files are not embedded. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | The app opens a filled GitHub issue form, a bot checks it, the owner approves it (§9). A pull request works too. No server, no login in the app. The sharer needs a GitHub account and their GitHub name is public. |
@@ -93,7 +93,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
 | `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
 | `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4` or higher. |
-| `layers[].effect.settings` | Optional: the effect's own settings that differ from their default, `{ "rest_low": 3.0 }` (ids and ranges: `crates/core/src/dial/`, `EFFECT-SETTINGS.md` 5). An unknown id or a value out of range is a broken file. A file with any is `"schema": 5`. |
+| `layers[].effect.settings` | Optional: the effect's own settings that differ from their default, `{ "rest_low": 3.0 }` (ids and ranges: `crates/core/src/dial/`, `EFFECT-SETTINGS.md` 5). An unknown id or a value out of range is a broken file. A file with any is `"schema": 5`, with one added after 1.2.0 (`held` of Sparks) `"schema": 6`. |
 
 - No key list or layout hash in the file: the app gets the geometry from the layout id.
   Generic grid ids (`generic-6x21`) carry their own size.

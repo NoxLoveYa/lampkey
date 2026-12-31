@@ -106,7 +106,8 @@ Without `--base` it does not check for flashing.
 - **Layout.** `layout.id` is required when a layer paints keys or has a mask, and absent
   otherwise. It is the id of a brand's layout (`wooting/60he-ansi`) or a generic grid (`generic-6x21`). Every
   painted key must exist on that layout.
-- **Format.** `"schema"` is `4` for a file with a scene or a `blend` other than the default, `3` when a
+- **Format.** `"schema"` is `6` for a file with `While held` of Sparks changed, else `5` with any other setting
+  or a scene newer than 1.0.0, else `4` with a scene or a `blend` other than the default, `3` when a
   painted or masked key is a `Space.n`, else `2`, as the app writes it. `"kind"` matches the folder. Files
   use LF line endings (`.gitattributes` does this for you).
 - **One preset per pull request**, so a problem with one does not block the others.

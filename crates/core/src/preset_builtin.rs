@@ -359,12 +359,15 @@ mod tests {
     }
 
     #[test]
-    fn built_ins_that_1_0_0_cannot_read_name_the_version_they_need() {
+    fn built_ins_that_an_older_version_cannot_read_name_the_one_they_need() {
         for (id, json) in builtin() {
             let file: serde_json::Value = serde_json::from_str(json).unwrap();
-            if file["schema"] == 5 {
-                assert_eq!(file["meta"]["app"], "1.1.0", "{id}");
-            }
+            let needs = match file["schema"].as_u64().unwrap() {
+                5 => "1.1.0",
+                6 => "1.3.0",
+                _ => continue,
+            };
+            assert_eq!(file["meta"]["app"], needs, "{id}");
         }
     }
 

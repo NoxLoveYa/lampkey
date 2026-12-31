@@ -161,6 +161,11 @@ impl Dials {
         self.0.is_empty()
     }
 
+    /// Whether `id` has a value of its own here.
+    pub fn has(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
     /// The value, or the default.
     pub fn get(&self, dial: &Dial) -> f32 {
         self.0.get(dial.id).copied().unwrap_or(dial.default)
