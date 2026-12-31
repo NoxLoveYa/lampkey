@@ -1,13 +1,14 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Spring tide",
   "meta": { "author": "Lampkey", "description": "The sea climbs over a pink beach to your key and rolls back.",
-            "tags": ["reactive", "cool"], "app": "0.1.0" },
+            "tags": ["reactive", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "tidal_pull", "speed": 1, "direction": "right",
-                  "colors": ["#dffcff", "#17b8e8", "#1a3fd6"] } },
+                  "colors": ["#dffcff", "#17b8e8", "#1a3fd6"],
+                  "settings": { "slosh": 40, "stay": 50 } } },
     { "effect": { "type": "static",
                   "colors": ["#ff5a9a", "#ff7a80"] }, "brightness": 0.4 }
   ]
