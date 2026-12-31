@@ -198,6 +198,7 @@ export async function createStage({ engine, host }) {
     draw: (on, rgb, pressed) => {
       const shown = blend(rgb);
       if (on.kind !== 'gl') {
+        drop(); // no sheets to lie down on a flat board: the scenes that are over give their previews back at once
         if (laid !== on.kind) place(); // the context was lost for good while the page is open
         on.draw(shown, pressed);
         return;

@@ -18,6 +18,8 @@ async function untouched(p) {
   return (await p.stats()).press - from;
 }
 const pressedPause = `document.querySelector('#motion-toggle').getAttribute('aria-pressed')`;
+// keeps the large keyboard's WebGL context as `__board`, to lose it
+const KEEP_BOARD = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { const c = get.call(this, type, ...rest); if (/webgl/.test(type) && this.closest('#board')) window.__board = c; return c; }; })()`;
 const NO_WEBGL = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return /webgl/.test(type) ? null : get.call(this, type, ...rest); }; })()`;
 // The browser says a frame late that something is on the screen again, seconds late on a busy machine: here it never does
 // once `__holdSeen` is set. `__boardGone`: it has said that the large keyboard is not.
@@ -254,13 +256,25 @@ export async function boardChecks() {
   });
 
   await scenario('lost for good', async () => {
-    const before = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { const c = get.call(this, type, ...rest); if (/webgl/.test(type) && this.closest('#board')) window.__board = c; return c; }; })()`;
+    const before = KEEP_BOARD;
     const p = await openPage(`${base}tray.html`, { before });
     p.name = 'tray (context lost for good)';
     await p.waitFor('the board', `window.__board && __site.render > 3`);
     await p.ev(`window.__board.getExtension('WEBGL_lose_context').loseContext()`);
     const inSlot = `(() => { const [a, b] = ['#board', '#tray .slot'].map((s) => document.querySelector(s).getBoundingClientRect()); return !!document.querySelector('#board [data-flat]') && ['left', 'top', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) < 2); })()`;
     check('pages: a context lost for good leaves a flat board in the place the page keeps for it', await p.reaches('the flat board', inSlot, 15000));
+    none(p);
+    await p.close();
+  });
+
+  await scenario('lost under the sheets', async () => {
+    const p = await openPage(`${base}layers.html`, { before: KEEP_BOARD });
+    p.name = 'layers (context lost for good)';
+    await p.waitFor('the sheets', `window.__board && __site.litOf('"name":"wave"').length > 0`);
+    await p.ev(`window.__board.getExtension('WEBGL_lose_context').loseContext()`);
+    await p.waitFor('the flat board', `!!document.querySelector('#board [data-flat]')`, 15000);
+    await p.go('tray');
+    check('layers: left with a flat board, the sheets give their previews back', await p.reaches('the previews given back', `__site.create - __site.destroy <= 1`, 10000), JSON.stringify(await p.stats()));
     none(p);
     await p.close();
   });
