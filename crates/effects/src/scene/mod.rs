@@ -20,6 +20,7 @@ mod touches;
 use led_core::Scene;
 
 use self::guard::Guard;
+pub(crate) use self::space::key_pos;
 use crate::{Effect, Params};
 
 /// A fresh instance of `scene`.

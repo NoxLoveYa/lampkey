@@ -43,7 +43,7 @@ impl Effect for Fade {
     /// `Next`: `At` while a key is fading, else `OnInput`. A held key is a finished picture
     /// (nothing changes until its release event), so it needs no timer either.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
-        self.light.apply(ctx, |_, _| {});
+        self.light.apply(ctx);
         let fading = self.light.settle(ctx.t);
         let [w, h] = ctx.size;
         for (slot, (px, [x, y])) in out.iter_mut().zip(ctx.centers).enumerate() {

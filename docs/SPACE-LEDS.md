@@ -92,8 +92,7 @@ Evidence:
   its own colour.
 - Paint and the compositor mask read a slot with `key::lookup` and `key::in_set`.
 - A key-press effect lights every slot that shares the pressed key's base. A Space press lights every light (fade).
-  Ripple starts one ring per light: the rings merge into one band leaving the bar, one of `MAX_RINGS = 64` per light
-  and press (`crates/effects/src/builtin/ripple.rs`).
+  Ripple starts one ring per press, from the middle of the bar's lights (`crates/effects/src/builtin/ripple.rs`).
 - A scene draws at the middle of the bar; the brighter of the lights nearest it is copied to the rest
   (`crates/effects/src/scene/guard/bar.rs`).
 - Raw Input stays `Space`. `Preview.keys_down` stays physical keys.
@@ -144,7 +143,8 @@ Evidence:
 - **Unchecked boards:** only the 60HE+ ANSI is confirmed. On another board, run the check of section 8.
 - **Light spacing** is assumed even under the cap; the real x positions are not in any source. Only the look of a
   wave depends on it.
-- **Ripple from Space:** one ring per light (owner decision, 2026-12-20).
+- **Ripple from Space:** one ring per press (owner decision, 2026-12-31). It was one per light: four or five rings
+  crossed and made keys flash more often than WCAG 2.3.1 allows.
 - **Full-size boards** show the average of the painted segments when a profile paints segments only (owner decision,
   2026-12-20).
 - **Split space bar** (60HE V2 split) likely has lights under both halves too; mapping unknown without a board, so it

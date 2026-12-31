@@ -57,6 +57,8 @@ Whole looks, in `presets/profile/`. The ground is dim (brightness 0.32 to 0.38, 
 | `quiet-desk`: Quiet desk | Key fade #ffe0b0 #ff8a2a, 0.5 | Still #ff8a30 |
 
 The two ripples at 0.7 are slower on purpose: faster rings over a lit base flash a key more than 3 times a second.
+Their Key glow of 95 % is on purpose too: the limiter watches a plain effect only once it has a setting, and in fast
+typing their rings need it.
 
 ## 2. File format
 
