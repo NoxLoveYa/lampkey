@@ -1,13 +1,14 @@
 {
-  "schema": 2,
+  "schema": 5,
   "kind": "profile",
   "name": "Ember ripple",
   "meta": { "author": "Lampkey", "description": "Rings that cool from yellow to red over slow plum and wine.",
-            "tags": ["reactive", "warm"], "app": "0.1.0" },
+            "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "ripple", "speed": 0.7,
-                  "colors": ["#ffd23f", "#ff8a3d", "#ff3b1f"] } },
+                  "colors": ["#ffd23f", "#ff8a3d", "#ff3b1f"],
+                  "settings": { "width": 4.5, "reach": 70 } } },
     { "effect": { "type": "wave", "speed": 0.25, "direction": "right",
                   "colors": ["#5b00e5", "#ff0030"] }, "brightness": 0.38 }
   ]
