@@ -40,7 +40,8 @@
 //!   area gains from 0.1 of luminance (or that much red). Light that moves across the board, rain or stars brighten
 //!   about as much as they darken and do not count; areas that take turns with a dark gap between them do.
 //!   Keys that darken a little would hold that difference down at full light and no longer count on a dimmed board,
-//!   so it is also counted on the frame dimmed as the app dims it, to 90 to 40 % in steps of 10, each on its own.
+//!   so it is also counted on the frame dimmed as the app dims it, to 90 to 40 % in steps of 10 and to the look's own
+//!   brightness, each on its own.
 //!
 //! # Beside WCAG
 //!

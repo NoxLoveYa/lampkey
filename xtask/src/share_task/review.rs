@@ -185,6 +185,14 @@ pub(super) mod tests {
             );
             assert!(refused(&hidden, none()).contains("Layer 1"), "{off}");
         }
+        // A mask of no key: nowhere as it is, everywhere for whoever takes the effect out.
+        let masked = WAVE
+            .replace("\"effect\":{\"type\"", "\"mask\":[],\"effect\":{\"type\"")
+            .replace(
+                "\"brightness\"",
+                "\"layout\":{\"id\":\"generic-3x3\"},\"brightness\"",
+            );
+        assert!(refused(&masked, none()).contains("Layer 1"));
         let dark = WAVE.replace("\"brightness\":1.0", "\"brightness\":0.0");
         assert!(refused(&dark, none()).contains("brightness of the preset is 0"));
         let in_name = WAVE.replace("Harbour road", "Harbour\u{00AD} road");

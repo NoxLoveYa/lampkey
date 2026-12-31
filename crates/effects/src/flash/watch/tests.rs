@@ -14,8 +14,13 @@ const RED: Rgb = Rgb::new(100, 0, 0);
 
 /// What `lit` makes of a board in three seconds: the colour of each key in each frame. The first rule broken.
 fn play(layout: &Layout, lit: impl Fn(u32, &KeyDef) -> Rgb) -> Option<Found> {
+    play_at(1.0, layout, lit)
+}
+
+/// [`play`] of a look at brightness `light`.
+fn play_at(light: f32, layout: &Layout, lit: impl Fn(u32, &KeyDef) -> Rgb) -> Option<Found> {
     let sight = Sight::new(layout);
-    let mut watch = Watch::new(&sight, layout.keys.len());
+    let mut watch = Watch::new(&sight, layout.keys.len(), light);
     (0..3 * SECOND).find_map(|frame| {
         let colors: Vec<Rgb> = layout.keys.iter().map(|k| lit(frame, k)).collect();
         watch.frame(frame, &colors)
@@ -256,6 +261,48 @@ fn what_would_flash_on_a_dimmed_board_is_found_at_full_light() {
         });
         assert_eq!(rule(found), Some(Rule::GeneralInTurns), "at {light}");
     }
+}
+
+/// As the test above, with steps of the small keys that still count at 40 % and no longer at 37 %: found only when
+/// the look's own brightness is one of the boards.
+#[test]
+fn the_looks_own_brightness_is_one_of_the_boards() {
+    let key = |id, rect| KeyDef {
+        id,
+        label: String::new(),
+        rect,
+        matrix: (0, 0),
+    };
+    let board = Layout {
+        id: "bars".into(),
+        name: "Bars".into(),
+        model: "Bars".into(),
+        variant: LayoutVariant::Ansi,
+        verified: false,
+        keys: vec![
+            key(KeyId::KeyA, [0.0, 0.0, 4.25, 1.0]),
+            key(KeyId::KeyS, [1.125, 1.0, 2.0, 0.5]),
+            key(KeyId::KeyD, [0.0, 1.5, 4.25, 1.0]),
+            key(KeyId::KeyF, [1.125, 2.5, 2.0, 0.5]),
+        ],
+        size: [4.25, 3.0],
+    };
+    let turns = |frame: u32, k: &KeyDef| {
+        let second = (frame / 10) % 2 == 1;
+        let mine = second == matches!(k.id, KeyId::KeyD | KeyId::KeyF);
+        let lit = frame % 10 >= 5 && mine;
+        match k.id {
+            KeyId::KeyA | KeyId::KeyD if lit => Rgb::WHITE,
+            KeyId::KeyS | KeyId::KeyF if lit => Rgb::new(110, 110, 110),
+            KeyId::KeyS | KeyId::KeyF => Rgb::WHITE,
+            _ => OFF,
+        }
+    };
+    assert_eq!(rule(play(&board, turns)), None);
+    assert_eq!(
+        rule(play_at(0.37, &board, turns)),
+        Some(Rule::GeneralInTurns)
+    );
 }
 
 /// The older measure of the scenes stays beside WCAG's: one key, by its brightest channel.
