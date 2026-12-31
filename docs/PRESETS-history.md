@@ -5,8 +5,7 @@ Text replaced in [PRESETS.md](PRESETS.md). Kept for reference; the current rules
 ## Detail card (v1)
 
 Replaced by [PRESETS.md § Detail card (v2)](PRESETS.md#detail-card-v2) on 2026-12-20, after
-the owner found the built card "a bit cheap". Renders: `mockup/shots/presets-library.png`,
-`-light`, `presets-effect.png`.
+the owner found the built card "a bit cheap".
 
 - **Detail** (scrolls; the action row is pinned): preview card with the large keyboard
   (max 420 px wide), animated while visible; title + source chip (Built in / Yours / Online);

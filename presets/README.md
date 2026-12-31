@@ -1,9 +1,10 @@
 # Lampkey presets
 
 Ready-made lighting for [Lampkey](../README.md). The app lists the files in this folder under
-**Presets**, after the user agreed to go online; anyone can share one, with the form or with a pull request.
+**Presets**. Lampkey's own come with the app; the shared ones are listed after the user agreed to go
+online. Anyone can share one, with the form or with a pull request.
 
-![The Presets view](../mockup/shots/presets-library.png)
+![The Presets page: a grid of small keyboards, each with its own lighting](../docs/images/presets.webp)
 
 ## 1. What a preset is
 

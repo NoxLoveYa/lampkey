@@ -61,9 +61,3 @@ The legend colour is computed per key from the cap colour actually drawn (ripple
 ## Slint notes
 
 The software renderer has no scale, rotation, blur, filters or inner shadows. The dialog "scale from 0.96" and the progress fill's `scaleX` are CSS stand-ins: in Slint, animate width/height (or fall back to fade + slide). Slint's radial gradient is circle-only, so the canvas lift (`stage-hi` to `stage`) is a centred circle. Details are in the comment at the top of `index.html`.
-
-## Screenshots
-
-`shots/` holds Playwright Chromium captures of every screen, dialog state and menu in Dark; Lighting, Profiles, Devices, Settings, Install and Delete dialogs in Light (`*-light.png`); compact density; and the main screens at 900×600.
-
-`shots/ux-*.png` are window-only captures of the UX revision (add-layer gallery, paint-only tools, covered hint, row hover, header states, empty and error states, 900×600). `shots/build/` holds current-build screenshots referenced by `docs/UX.md`, section 1.

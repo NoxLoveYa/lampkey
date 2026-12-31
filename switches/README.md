@@ -3,7 +3,7 @@
 Some switch housings tint the LED light (a turquoise one turns white into cyan). Lampkey can
 scale the red, green and blue of every frame by three gains so white looks white again. This folder
 lists switches and the gains people measured for them. The app shows the list in the switch picker
-of each keyboard on the **Devices** page; anyone can add a switch or a calibration with a pull
+on the page of each keyboard (click its name in the top bar); anyone can add a switch or a calibration with a pull
 request.
 
 The app cannot read which switch is installed (neither Wooting's SDKs nor Wootility expose it), so
@@ -22,12 +22,12 @@ invited to calibrate it.
 
 ## 2. Calibrate a switch
 
-1. Open Lampkey with your keyboard connected. On the **Devices** page, pick your switch in
-   the keyboard's row, then **Calibrate…**.
-2. Pick the block that looks most like plain white, three rounds; fine-tune with the sliders.
+1. Open Lampkey with your keyboard connected and click its name in the top bar to open its page. Next to
+   **Switches**, use **Change** to pick your switch, then **Make white look white**.
+2. Pick the block that looks most like plain white, three rounds; **Adjust by hand** fine-tunes it.
    Use a dark room, the keyboard at your usual angle, and look at the keys, not the screen.
 3. **Save** keeps the result for your board only.
-4. **Export…** writes `<slug>.json` with your calibration (`how` is `eye-3x3` or `eye-manual`).
+4. **Export** writes `<slug>.json` with your calibration (`how` is `eye-3x3` or `eye-manual`).
    Leave `author` empty to stay anonymous.
 
    The exported file is for your computer, not for this folder yet: its `id` is `yours/<slug>` and its name ends in "(calibrated)". CI refuses the maker `yours`, so change both before you share it (section 3).

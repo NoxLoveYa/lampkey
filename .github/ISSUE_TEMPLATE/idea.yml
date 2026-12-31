@@ -1,0 +1,19 @@
+name: Suggest an idea
+description: Something you would like Lampkey to do.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a keyboard Lampkey does not support, use [Test my keyboard](https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml) instead.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: Optional. What do you do today without it?

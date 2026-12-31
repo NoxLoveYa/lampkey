@@ -1,5 +1,5 @@
-//! Pictures of Customise in every state, `customise-<state>-<board>[-900x600]-{dark,light}.png`, beside
-//! `mockup/v3/shots/app-customise*.png`; and that nothing leaves the dock.
+//! Pictures of Customise in every state, `customise-<state>-<board>[-900x600]-{dark,light}.png`; and that
+//! nothing leaves the dock.
 
 use gui::{CustomiseTool, Screen};
 use led_core::{

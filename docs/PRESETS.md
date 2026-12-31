@@ -2,8 +2,7 @@
 
 Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/presets.html`
 (`?state=library|offline|effect|gallery|save|map-down|map-up|detail-v2`, `&theme=light`;
-`detail-v2` takes `&sel=fits|mapping|effect|reactive`); renders in
-`mockup/shots/presets-*.png`. Builds on `ARCHITECTURE.md` (§5 keys and layouts, §6 catalog,
+`detail-v2` takes `&sel=fits|mapping|effect|reactive`). Builds on `ARCHITECTURE.md` (§5 keys and layouts, §6 catalog,
 §7 profile files) and [DESIGN.md](DESIGN.md) (screens and tokens).
 
 ## 1. Decisions
