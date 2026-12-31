@@ -346,13 +346,33 @@ description and tags come from the preset JSON only.
 - flashing (`effects::flash`). The preset is played at 60 frames a second on every layout the app ships and on its
   own, painted keys and masks placed as the app places them: 12 minutes with nobody typing, a lap of the slowest
   cycle a preset can set; if it answers typing, 12 minutes of typing (10 presses a second, at most 3 on one key, a
-  held key, a palm); and a minute each at an hour, a day and a week on the clock. No key may make more than 3 of these
-  within a second: a rise of the brightest channel by 0.4 of full, a general flash or a red flash of WCAG 2.3.1. The
-  area of WCAG's exception is taken as the whole keyboard. Nor may the board jump from dark to bright within 100 ms.
-  A check that is not over after 5 minutes refuses too.
+  held key, a palm); and a minute each at an hour, a day and a week on the clock. The rules are below. A check that is
+  not over after 5 minutes refuses too. The answer says what flashes, with nobody typing or while typing, about how
+  many times a second, and that slower or dimmer changes help.
 
-This is stricter than what the built-ins are held to (`no_preset_flashes`: the first measure alone), and many of them,
-mostly ones that react to typing, would not pass it.
+**The flashing rules.** [WCAG 2.3.1](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) allows
+3 general and 3 red flashes within any second, and more only while the area that flashes at the same time is at most
+0.006 steradian within any 10 degree circle of sight. On a keyboard:
+
+- The viewer is near, 50 cm from the keys and straight on: the circle has a radius of 4.4 cm, the area is 15 cm².
+- A key takes its whole place in the layout (19.05 mm a unit, 3.6 cm²), so the area is 4.1 units. A lit key's light
+  spills past its place, so **3.5 units** are taken: three keys of one unit may flash at once, four side by side may
+  not. A large key counts by its size: a space bar of 6.25 units is over the area alone, one of 2 units is not.
+- "At the same time" is not timed by WCAG, so two readings are held and either fails a preset. Keys that each flash
+  more than 3 times within the same second add up, in step or not (so a checkerboard of keys fails, which is as bright
+  overall in every frame: its squares are far over WCAG's 0.1 degree for a fine pattern). And in each circle, the
+  area of the keys that got brighter within the last 100 ms, less the area of those that got darker, may not go over
+  the area up and then down more than 3 times a second, also when areas take turns and no key alone does. The light
+  in the circle has to go the same way, by at least what that area gains from 0.1 of luminance (or that much red).
+  Light that moves across the board, rain or stars brighten about as much as they darken and do not count.
+- Beside WCAG: no one key may go from dark to bright more than 3 times a second by its brightest channel (0.4 of
+  full), and the board as a whole may not jump from dark to bright within 100 ms.
+
+The check looks at the colours the app sends, not at what a keyboard's LEDs and keycaps make of them, at the viewer
+and the typing above and no other: it cannot promise that a preset is safe for a person with photosensitive epilepsy.
+
+This is stricter than what the built-ins are held to (`no_preset_flashes`: the brightest channel alone), and some of
+them, mostly ones that react to typing, would not pass it.
 
 The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
 

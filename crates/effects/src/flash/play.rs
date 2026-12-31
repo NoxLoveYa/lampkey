@@ -1,5 +1,5 @@
 //! Plays a stack as the engine does, at 60 frames a second, with nobody typing and with keys going down and up, and
-//! holds every key to [`super::measure`].
+//! holds what reaches the keys to the rules of [`crate::flash`].
 
 use std::{
     fmt,
@@ -13,11 +13,21 @@ use std::{
 
 use led_core::{KeyEvent, KeyState, Layer, Layout, Rgb};
 
-use super::measure::{Key, Kind, SECOND, linear};
+use super::{
+    Rule,
+    area::Sight,
+    measure::{SECOND, linear},
+    watch::Watch,
+};
 use crate::{Compositor, KeyGrid, Next};
 
 /// One 60 fps frame.
 const FRAME: Duration = Duration::from_micros(16_667);
+/// Frames played on after a rule is broken, to find how often and how much of it.
+const LOOK_ON: usize = 5 * SECOND as usize;
+const NOBODY: &str = "nobody typing";
+/// A key unit of 19.05 mm, squared, in cm².
+const UNIT_CM2: f32 = 1.905 * 1.905;
 
 /// How long, and from when on the engine's clock, a stack is played.
 #[derive(Clone, Copy, Debug)]
@@ -50,9 +60,20 @@ pub struct Flash {
     pub doing: &'static str,
     /// Seconds on the engine's clock.
     pub at: f32,
-    /// The key, or `None` for the board as a whole.
+    /// A key of what flashes, or `None` for the board as a whole.
     pub key: Option<String>,
-    pub what: &'static str,
+    pub rule: Rule,
+    /// The most flashes within a second in the seconds after it was found; 0 for [`Rule::Jump`].
+    pub per_second: u32,
+    /// The most that flashes at once within one circle of sight, in cm²; the key's own for [`Rule::Brightness`], 0
+    /// for [`Rule::Jump`].
+    pub cm2: f32,
+}
+
+impl Flash {
+    pub fn typing(&self) -> bool {
+        self.doing != NOBODY
+    }
 }
 
 impl fmt::Display for Flash {
@@ -62,12 +83,15 @@ impl fmt::Display for Flash {
             doing,
             at,
             key,
-            what,
+            rule,
+            per_second,
+            cm2,
         } = self;
-        let who = key
-            .as_deref()
-            .map_or_else(|| "the board".to_owned(), |k| format!("the key {k}"));
-        write!(f, "{who} {what}, {doing}, on {layout}, {at:.1} s in")
+        let key = key.as_deref().unwrap_or("the board");
+        write!(
+            f,
+            "{rule:?} at {key}: {per_second} a second over {cm2:.0} cm², {doing}, on {layout}, {at:.1} s in"
+        )
     }
 }
 
@@ -80,7 +104,7 @@ pub enum Verdict {
     TooLong,
 }
 
-/// Whether any key flashes too often under `stages`: the layers (top first, as a profile) as each layout shows them.
+/// Whether anything flashes too often under `stages`: the layers (top first, as a profile) as each layout shows them.
 /// Stages that look alike are played once, on as many threads as there are cores, for at most `limit`. The failure
 /// reported is that of the first stage that fails.
 pub fn check(stages: &[(Layout, Vec<Layer>)], scope: Scope, limit: Duration) -> Verdict {
@@ -156,8 +180,9 @@ fn stage(
     }
     let (starts, seconds) = scope.later;
     runs.extend(starts.iter().map(|&from| (from, seconds, reads)));
+    let sight = Sight::new(layout);
     for (from, seconds, typing) in runs {
-        if let Some(flash) = run(layers, layout, (from, seconds, typing), end)? {
+        if let Some(flash) = run((layers, layout, &sight), (from, seconds, typing), end)? {
             return Ok(Some(flash));
         }
     }
@@ -238,27 +263,33 @@ impl Typing {
 
 /// One run: `seconds` from `from` on the engine's clock.
 fn run(
-    layers: &[Layer],
-    layout: &Layout,
+    (layers, layout, sight): (&[Layer], &Layout, &Sight),
     (from, seconds, typing): (u64, u32, bool),
     end: Instant,
 ) -> Result<Option<Flash>, Late> {
     let mut compositor = Compositor::new(layers);
     let grid = KeyGrid::from_layout(layout);
-    let mut keys = vec![Key::default(); grid.len()];
+    let mut watch = Watch::new(sight, grid.len());
     let hands = Typing { keys: grid.len() };
     // The mean light of the last 7 frames.
     let mut means = [0.0f32; 7];
     let mut t = Duration::from_secs(from);
-    for frame in 0..seconds as usize * SECOND as usize {
+    let mut first: Option<Flash> = None;
+    let mut last = seconds as usize * SECOND as usize;
+    let mut frame = 0;
+    while frame < last {
         if frame % SECOND as usize == 0 && Instant::now() >= end {
-            return Err(Late);
+            return if first.is_some() {
+                Ok(first)
+            } else {
+                Err(Late)
+            };
         }
         let dt = if frame == 0 { Duration::ZERO } else { FRAME };
         t += dt;
         let (doing, strokes) = match typing {
             true => hands.frame(frame),
-            false => ("nobody typing", Vec::new()),
+            false => (NOBODY, Vec::new()),
         };
         let input: Vec<KeyEvent> = strokes
             .iter()
@@ -269,38 +300,45 @@ fn run(
             })
             .collect();
         let (out, next) = compositor.render(&grid.ctx(t, dt, &input));
-        let fail = |key: Option<usize>, what| Flash {
+        let flash = |key: Option<usize>, rule, per_second, units: f32| Flash {
             layout: layout.id.clone(),
             doing,
             at: t.as_secs_f32(),
             key: key.map(|i| layout.keys[i].id.to_string()),
-            what,
+            rule,
+            per_second,
+            cm2: units * UNIT_CM2,
         };
-        for (slot, (key, &color)) in keys.iter_mut().zip(out.iter()).enumerate() {
-            if let Some(kind) = key.frame(frame as u32, color) {
-                return Ok(Some(fail(Some(slot), kind_name(kind))));
-            }
-        }
+        let found = watch.frame(frame as u32, &out);
         let mean = out.iter().map(|&c| luminance(c)).sum::<f32>() / out.len() as f32;
         means.rotate_left(1);
         means[6] = mean;
-        if doing != PALM && frame > 5 && mean - means[0] >= 0.5 {
-            return Ok(Some(fail(None, "jumps from dark to bright")));
+        match (&mut first, found) {
+            (None, Some(f)) => {
+                first = Some(flash(Some(f.key), f.rule, f.per_second, f.units));
+                last = last.min(frame + LOOK_ON);
+            }
+            (Some(first), Some(f)) if f.rule == first.rule => {
+                first.per_second = first.per_second.max(f.per_second);
+                first.cm2 = first.cm2.max(f.units * UNIT_CM2);
+            }
+            // A jump of the whole board says nothing of how often: what is then found to flash says more.
+            (Some(first), Some(f)) if first.rule == Rule::Jump => {
+                *first = flash(Some(f.key), f.rule, f.per_second, f.units);
+            }
+            (None, None) if doing != PALM && frame > 5 && mean - means[0] >= 0.5 => {
+                first = Some(flash(None, Rule::Jump, 0, 0.0));
+                last = last.min(frame + LOOK_ON);
+            }
+            _ => {}
         }
         // Nothing changes until the effect does, or until a key: there is nothing more to see.
         if !typing && matches!(next, Next::Static | Next::OnInput) && frame > 2 {
             break;
         }
+        frame += 1;
     }
-    Ok(None)
-}
-
-fn kind_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Value => "flashes more than 3 times a second",
-        Kind::General => "has more than 3 general flashes a second (WCAG 2.3.1)",
-        Kind::Red => "has more than 3 red flashes a second (WCAG 2.3.1)",
-    }
+    Ok(first)
 }
 
 fn luminance(c: Rgb) -> f32 {
