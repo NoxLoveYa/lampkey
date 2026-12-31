@@ -48,6 +48,7 @@ case $status in
       unlabel checked
       label needs-fix
     else
+      unlabel needs-fix
       label checked
     fi
     [[ $FILES =~ ^https://github\.com/[A-Za-z0-9._/-]+$ ]]
@@ -70,10 +71,12 @@ file preset.json 65536
 jq -e --arg kind "$kind" '.kind == $kind and (.layers | type == "array")' "$IN/preset.json" > /dev/null
 
 moved() { echo "main moved since the check" >&2; output result moved; exit 0; }
-[[ $(git rev-parse origin/main) == "$BASE" ]] || moved
+head=$(git rev-parse origin/main)
+[[ $head == "$BASE" ]] || moved
 
 # The commit, with the bot's record of it: the issue, the approval, the file and its digest.
-[[ $(git rev-parse HEAD) == "$BASE" ]]
+head=$(git rev-parse HEAD)
+[[ $head == "$BASE" ]]
 [[ $ISSUE_ID =~ ^[0-9]+$ && $COMMENT =~ ^[0-9]+$ ]]
 path="presets/$kind/$slug.json"
 test ! -e "$path" -a ! -L "$path" -a ! -L "presets/$kind"
@@ -85,6 +88,17 @@ git commit -q -m "feat: the shared preset $slug (#$NUMBER)" -m "Preset-Issue: $I
 Preset-Approval: $COMMENT
 Preset-Path: $path
 Preset-SHA256: $sha256"
+
+# Everything is asked of GitHub again: the history first (it has many pages), then the comment, the permission and the
+# issue, one request each, and the push. What is done after its request comes too late.
+
+# Closed, locked or moved since the approval withdraws it, also when it is open again.
+since=$(jq -er .comment.created_at "$GITHUB_EVENT_PATH")
+withdrawn=$(gh api --paginate "repos/$GH_REPO/issues/$NUMBER/events" \
+  --jq '.[] | select(.event == "closed" or .event == "locked" or .event == "transferred") | .created_at')
+for at in $withdrawn; do
+  [[ $at < $since ]] || none "the issue was closed, locked or moved after the approval"
+done
 
 # The approval still stands: the comment is the one that started this run, by the same person, not edited, names this
 # file, and its author may write.
@@ -105,14 +119,6 @@ jq -e --slurpfile event "$GITHUB_EVENT_PATH" --argjson id "$COMMENT" --arg url "
 [[ $(approval_code "$comment") == "$sha256" ]] || none "the approval comment names another version"
 may_write "$(jq -er .user.login "$comment")" || none "the approver may not write"
 
-# Closed, locked or moved since the approval withdraws it, also when it is open again.
-since=$(jq -er .created_at "$comment")
-withdrawn=$(gh api --paginate "repos/$GH_REPO/issues/$NUMBER/events" \
-  --jq '.[] | select(.event == "closed" or .event == "locked" or .event == "transferred") | .created_at')
-for at in $withdrawn; do
-  [[ $at < $since ]] || none "the issue was closed, locked or moved after the approval"
-done
-
 # The issue last, as it is now; then the push.
 issue_open "$now" || none "the issue was withdrawn"
 ! has_label "$now" published || none "the preset of this issue is published already"
@@ -122,7 +128,8 @@ issue_open "$now" || none "the issue was withdrawn"
 # BASE, also one taken back to an older commit.
 if ! git push -q --force-with-lease="main:$BASE" origin HEAD:main; then
   git fetch -q origin main
-  [[ $(git rev-parse origin/main) != "$BASE" ]] || { echo "the push failed" >&2; exit 1; }
+  head=$(git rev-parse origin/main)
+  [[ $head != "$BASE" ]] || { echo "the push failed" >&2; exit 1; }
   moved
 fi
 label approved

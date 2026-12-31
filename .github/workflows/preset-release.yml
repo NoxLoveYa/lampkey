@@ -50,7 +50,8 @@ jobs:
       NUMBER: ${{ github.event.issue.number }}
     steps:
       - run: |
-          if [[ $(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.state + " " + (.locked | tostring)') == "open false" ]]; then
+          state=$(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.state + " " + (.locked | tostring)')
+          if [[ $state == "open false" ]]; then
             gh issue comment "$NUMBER" --body "Not published: main kept moving while the preset was checked. Post the approval line again."
           fi
           exit 1

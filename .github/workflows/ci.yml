@@ -88,6 +88,18 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: cargo run --locked -p xtask -- presets check ${BASE:+--base "origin/$BASE"}
+      # The check above is the pull request's own checker: a notice when it brings presets and changes that code too.
+      - name: Presets beside the code that checks them
+        id: beside
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          presets=$(git diff --name-only "origin/$BASE"... -- presets/profile presets/effect)
+          code=$(git diff --name-only "origin/$BASE"... -- xtask crates .github)
+          if [[ -n $presets && -n $code ]]; then
+            echo "::notice::This pull request changes presets and the code that checks them: the presets were checked by its own code, not by the one of $BASE (docs/PRESETS.md 9.2)."
+          fi
       # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
       - run: cargo run --locked -p xtask -- layouts
       # Only index-bot.yml writes presets/index.json, from the files on main.

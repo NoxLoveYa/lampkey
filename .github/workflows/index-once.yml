@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
       # The one commit everything below is about; `commit` in each index names what the files are.
       - id: sha
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: sha=$(git rev-parse HEAD) && echo "sha=$sha" >> "$GITHUB_OUTPUT"
       # A job that an issue started never saves a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -102,12 +102,14 @@ jobs:
             echo "moved=true" >> "$GITHUB_OUTPUT"
             echo "main moved: build the index again on it"
           }
+          # A failed git ends the step: every answer is taken in an assignment of its own.
           live() {
-            git fetch -q origin main
-            git rev-parse origin/main
+            git fetch -q origin main && git rev-parse origin/main
           }
-          if [ -z "$(git status --porcelain -- presets/index.json switches/index.json)" ]; then
-            if [ "$(live)" != "$BUILT" ]; then moved; else echo "the index files are up to date"; fi
+          changed=$(git status --porcelain -- presets/index.json switches/index.json)
+          if [ -z "$changed" ]; then
+            head=$(live)
+            if [ "$head" != "$BUILT" ]; then moved; else echo "the index files are up to date"; fi
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -118,6 +120,7 @@ jobs:
           # that went on, and also one that was taken back to an older commit, which a plain push would bring forward.
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BUILT"
           if ! git push --force-with-lease="main:$BUILT" origin HEAD:main; then
-            test "$(live)" != "$BUILT"
+            head=$(live)
+            test "$head" != "$BUILT"
             moved
           fi
