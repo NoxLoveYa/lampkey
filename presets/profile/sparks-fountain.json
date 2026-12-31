@@ -1,13 +1,14 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Cold fountain",
   "meta": { "author": "Lampkey", "description": "Blue-white sparks jump up and rain back into a green garden.",
-            "tags": ["reactive", "cool"], "app": "0.1.0" },
+            "tags": ["reactive", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "sparks", "speed": 0.75, "direction": "up",
-                  "colors": ["#eefcff", "#5fd4ff", "#3a4dff"] } },
+    { "effect": { "type": "scene", "scene": "sparks", "speed": 0.5, "direction": "up",
+                  "colors": ["#b8ecff", "#46b8ff", "#3a4dff"],
+                  "settings": { "sparks": 12.0, "fall": 150.0, "tail": 250.0 } }, "brightness": 0.92 },
     { "effect": { "type": "static", "direction": "down",
                   "colors": ["#0087de", "#08ff51"] }, "brightness": 0.3 }
   ]
