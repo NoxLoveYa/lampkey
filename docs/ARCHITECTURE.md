@@ -276,9 +276,11 @@ pub trait Provider: Send {
 
 `crates/brands` is the one list of keyboard brands: a line per brand in `brands! { "wooting" => provider_wooting, }` (the folder of its layout files and its crate) and the crate's dependency line. `core` defines `Brand { id, factory, layouts }`. The app passes `brands::BRANDS` to the daemon; the daemon, the window, `xtask` and the site ask it, so none of them names a brand crate. The catalog maps USB ids to a factory id.
 
+A board that nobody has tried on real hardware is in no release. The cargo feature `untested-boards` of its provider crate, which `brands/untested-boards` turns on, adds its model and USB ids; its layout files are in `layouts-untested/<brand>/` and are packed with that feature only. A brand with no tried board stands below `untested:` in `brands!`, which leaves it out of `BRANDS` without the feature. CI builds and tests with the feature and without; `scripts/untested-boards.ps1` fails a release program that has a layout id of `layouts-untested`.
+
 The build script of `crates/brands` finds `crates/provider-*/layouts/<brand>/*.json` and deflates the files of each brand as one, so adding a layout is adding a file. The files of a brand are unpacked and parsed when one of its layouts is first asked for. A file that cannot be parsed, is not valid or has another id than its path is left out; the contract test finds it.
 
-`crates/brands/tests/contract.rs` holds every brand of the list to the same rules and names none: each `crates/provider-*` folder is registered; ids are valid and unique; no USB id starts two brands; each layout file sits in its brand's folder, parses, has its path as id, begins its model with the brand's name and fits the matrix `matrix_size` gives; a brand in the catalog has the same USB ids there; one that is not loads without a library and, over the HID bus, opens exactly the ids of its `usb_matches`. What a HID brand does with a keyboard is for its own tests (`hid_rules`, below).
+`crates/brands/tests/contract.rs` holds every brand of the list to the same rules and names none: each `crates/provider-*` folder is registered; ids are valid and unique; no USB id starts two brands; each layout file sits in its brand's folder, parses, has its path as id, begins its model with the brand's name and fits the matrix `matrix_size` gives; a brand in the catalog has the same USB ids there; one that is not loads without a library and, over the HID bus, opens exactly the ids of its `usb_matches`; a brand this build leaves out has no USB id and no packed layout. What a HID brand does with a keyboard is for its own tests (`hid_rules`, below).
 
 A board's layout is the one its provider detected, and `Brand` answers the rest: `layout(id)` is a file of the brand or the grid a `generic-RxC` id names, and `layout_choices(detected)` is every file of the detected layout's model, in the order ANSI, ISO, JIS, ANSI split, ISO split, named `<model> <variant>`. A grid is offered alone.
 
@@ -288,7 +290,7 @@ A vendor library is optional. The daemon starts a factory when one of its boards
 
 ### Light over HID (no vendor library)
 
-For keyboards with no vendor DLL. `load` gets the bus (`platform::hid::bus()`, which the app hands the daemon). No brand uses it yet; Wooting keeps its SDK.
+For keyboards with no vendor DLL. `load` gets the bus (`platform::hid::bus()`, which the app hands the daemon). Akko uses it (untried, so in no release, below); Wooting keeps its SDK.
 
 A brand writes only its ids, its packets and its layouts (`core::HidBrand`): `hid` (the ids, the interface and how the board is sent reports and answers), `greet` (ask what the board is: `Known(Model)` or `Refused(why)`), `start` (what has to be set once before frames, such as a mode of light; does nothing unless written), `show` (one frame) and `restore` (the board's own light, as `greet` read it). `core::HidProvider` is the `Provider` over it, and keeps these for every brand:
 

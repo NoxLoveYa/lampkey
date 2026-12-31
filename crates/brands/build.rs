@@ -1,5 +1,6 @@
 //! Packs the layout files, `crates/provider-*/layouts/<brand>/<name>.json`: per `<brand>` folder, its files deflated as
-//! one, and the id and length of each (src/packed.rs reads them).
+//! one, and the id and length of each (src/packed.rs reads them). Those of boards that nobody has tried on real hardware
+//! are in `layouts-untested/` instead, and are packed with the feature `untested-boards` only.
 
 use std::{
     collections::BTreeMap,
@@ -13,25 +14,27 @@ use flate2::{Compression, write::DeflateEncoder};
 fn main() {
     // A new brand's crate comes with its dependency line.
     println!("cargo::rerun-if-changed=Cargo.toml");
+    let mut roots = vec!["layouts"];
+    if env::var_os("CARGO_FEATURE_UNTESTED_BOARDS").is_some() {
+        roots.push("layouts-untested");
+    }
     // Brand folder -> layout id -> file.
     let mut brands: BTreeMap<String, BTreeMap<String, PathBuf>> = BTreeMap::new();
     for provider in entries(Path::new("..")) {
         if !provider.is_dir() || !name(&provider).starts_with("provider-") {
             continue;
         }
-        let layouts = provider.join("layouts");
         // A folder is watched with all below it, so a file added, changed or removed is seen. A provider that has no
         // layouts yet is watched as a whole for the folder to come.
-        let watched = if layouts.is_dir() {
-            &layouts
-        } else {
-            &provider
-        };
-        println!("cargo::rerun-if-changed={}", watched.display());
-        if !layouts.is_dir() {
-            continue;
+        if !provider.join("layouts").is_dir() {
+            println!("cargo::rerun-if-changed={}", provider.display());
         }
-        for folder in entries(&layouts).into_iter().filter(|p| p.is_dir()) {
+        let layouts = roots.iter().map(|root| provider.join(root));
+        let folders = layouts.filter(|path| path.is_dir()).flat_map(|path| {
+            println!("cargo::rerun-if-changed={}", path.display());
+            entries(&path)
+        });
+        for folder in folders.filter(|p| p.is_dir()) {
             // Each brand's folder is watched itself too: on NTFS a listing of its parent can still give its old time
             // after a file was removed from it.
             println!("cargo::rerun-if-changed={}", folder.display());
