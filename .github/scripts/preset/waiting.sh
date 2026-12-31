@@ -3,7 +3,8 @@
 # Output `issues`: at most 3 as `[{"number":3,"id":"I_…"}]`. It reads no text of an issue.
 #
 # Waiting: open, labelled `preset`, not `published` or locked, and never answered by the bot or its text edited since
-# the bot's last answer. The one waiting longest goes first, one an author: one account cannot hold up everyone.
+# the bot's last answer (for a labelled one with no answer among its last 100 comments: since the oldest of those).
+# The one waiting longest goes first, one an author: one account cannot hold up everyone.
 source "$(dirname "$0")/lib.sh"
 
 if [[ -n ${ASKED:-} ]]; then
@@ -25,8 +26,11 @@ else
     | map(select((.locked | not) and all(.labels.nodes[]; .name != "published"))
         | ([.comments.nodes[] | select(.author.__typename == "Bot" and .author.login == "github-actions")
             | .createdAt] | max) as $answered
-        | select($answered == null or (.lastEditedAt // "") > $answered)
-        | {number, id, by: .author.login, since: (if $answered == null then .createdAt else .lastEditedAt end)})
+        # Labelled, so answered once: an answer that is not among these comments is older than all of them.
+        | (if $answered == null and any(.labels.nodes[]; .name == "checked" or .name == "needs-fix")
+           then ([.comments.nodes[].createdAt] | min) // .createdAt else $answered end) as $known
+        | select($known == null or (.lastEditedAt // "") > $known)
+        | {number, id, by: .author.login, since: (if $known == null then .createdAt else .lastEditedAt end)})
     | sort_by(.since, .number)
     | reduce .[] as $issue ([]; if any(.[]; .by == $issue.by) then . else . + [$issue] end)
     | .[:3] | map({number, id})' <<< "$found")
