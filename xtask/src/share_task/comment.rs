@@ -106,8 +106,9 @@ fn submitter(login: &str) -> String {
     )
 }
 
-/// The answer to a preset that passed: what it says, and the line that publishes this very version.
-pub fn passed(accepted: &Accepted, login: &str, lead: Lead) -> String {
+/// The answer to a preset that passed: what it says, and the line that publishes this very version. `warning` is what
+/// the owner should weigh first, in the bot's own Markdown.
+pub fn passed(accepted: &Accepted, login: &str, lead: Lead, warning: Option<&str>) -> String {
     let preset = &accepted.preset;
     let moves = match preset.motion() {
         Motion::Still => "is still",
@@ -132,6 +133,7 @@ pub fn passed(accepted: &Accepted, login: &str, lead: Lead) -> String {
              post the line below."
         ),
     };
+    let warning = warning.map_or_else(String::new, |w| format!("{w}\n\n"));
     let (texts, doubts) = texts(accepted);
     let doubts: String = doubts
         .iter()
@@ -139,7 +141,7 @@ pub fn passed(accepted: &Accepted, login: &str, lead: Lead) -> String {
         .collect();
     let approve = approval::line(&sha256_hex(&accepted.file));
     format!(
-        "{lead}\n\n{}\n\nEvery text of the preset:\n\n{}\n{doubts}\n\nIt {moves}. It would be added as `{}`.\n\n\
+        "{lead}\n\n{warning}{}\n\nEvery text of the preset:\n\n{}\n{doubts}\n\nIt {moves}. It would be added as `{}`.\n\n\
          **For the owner:** `preview.svg` in the files below is a picture of it. To try it on a keyboard, import \
          `preset.json` in Lampkey. To publish exactly this version, post this line alone, as a new comment:\n\n{}\n\n\
          {file}\n",
@@ -187,7 +189,7 @@ mod tests {
 
     fn answer(preset: &str) -> (String, Accepted) {
         let accepted = review(&body(preset), Vec::new()).unwrap();
-        (passed(&accepted, "mika-h", Lead::Review), accepted)
+        (passed(&accepted, "mika-h", Lead::Review, None), accepted)
     }
 
     #[test]

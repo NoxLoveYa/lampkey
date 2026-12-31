@@ -49,9 +49,15 @@ Open the menu of your look and pick **Share**. Lampkey shows what will be public
 You can have 3 presets waiting at a time, and the bot checks at most 10 a day for one account, 60 for everyone.
 
 The form also refuses a layer that is switched off (the app leaves those out), characters that cannot be seen, and a
-name that only looks like the name of another preset. It checks for flashing harder than CI does: on every keyboard,
-typing included, with WCAG 2.3.1's general and red flashes besides the rule below. Those two count by area: more than
-3 a second are allowed only on a few keys at once ([the rules](../docs/PRESETS.md#92-the-bot)).
+name that only looks like the name of another preset. It checks for flashing on every keyboard, with WCAG 2.3.1's
+general and red flashes besides the rule below. Those two count by area: more than 3 a second are allowed only on a
+few keys at once ([the rules](../docs/PRESETS.md#92-the-bot)).
+
+- **Refused:** a preset that flashes with nobody typing, or with keys pressed or held one at a time, also one that goes
+  on flashing by itself after a single press.
+- **Warned, not refused:** a preset that flashes only while someone types (fast, one key tapped 3 times a second, or
+  eight keys held at once). The bot's review says how much, and the person who looks at it decides. Slower or dimmer
+  changes would take the warning away, if you want to make them.
 
 ### With a pull request
 
@@ -113,7 +119,8 @@ With the form, the bot writes the reason in the issue. For a pull request, CI pr
 | `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Lampkey's own presets only: add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
 | `the author "Lampkey" is kept for the presets that come with the app` | Put your own name in `meta.author`, or remove it. |
 | `It flashes a key more than 3 times a second` | Lower the speed, or use colours closer to each other in brightness. |
-| `It flashes, which can trigger seizures` | (The form.) The message says what flashes, when and about how often. Slow it down, bring its colours closer in brightness (saturated red counts on its own), or take out the layer that flickers. |
+| `It flashes, which can trigger seizures` | (The form, refused.) The message says what flashes, when and about how often. Slow it down, bring its colours closer in brightness (saturated red counts on its own), or take out the layer that flickers. |
+| `Flashes while typing.` | (The form, a warning.) Nothing to fix: the preset passed and the owner decides. The same changes would take it away. |
 | `The same lighting is already in Presets` | Change the look itself, not only its name. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
 | `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |

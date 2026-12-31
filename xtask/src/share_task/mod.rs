@@ -99,7 +99,7 @@ fn report(status: &str, body: &str, accepted: Option<&review::Accepted>) -> Valu
 
 fn answer(
     options: &Options,
-    flashes: impl FnOnce(&Preset) -> Option<String>,
+    flashes: impl FnOnce(&Preset) -> Result<Option<String>, String>,
 ) -> Result<(), String> {
     let write = |name: &str, bytes: &[u8]| {
         fs::write(options.out.join(name), bytes).map_err(|e| format!("{name}: {e}"))
@@ -130,10 +130,12 @@ fn answer(
     };
 
     let mut outcome = review::review(issue.text(), checked_files(&options.dir)?);
-    if let Ok(accepted) = &outcome
-        && let Some(why) = flashes(&accepted.preset)
-    {
-        outcome = Err(why);
+    let mut warning = None;
+    if let Ok(accepted) = &outcome {
+        match flashes(&accepted.preset) {
+            Ok(of_flashing) => warning = of_flashing,
+            Err(why) => outcome = Err(why),
+        }
     }
     let (status, text, accepted) = match outcome {
         Err(reason) => ("refused", comment::refused(&reason), None),
@@ -146,7 +148,7 @@ fn answer(
                 }
                 _ => ("passed", comment::Lead::Review),
             };
-            let text = comment::passed(&accepted, &issue.login, lead);
+            let text = comment::passed(&accepted, &issue.login, lead, warning.as_deref());
             (status, text, Some(accepted))
         }
     };
@@ -179,12 +181,12 @@ mod tests {
     }
 
     /// One run on an issue with `preset`, against the repository's presets: the report and the folder of the run.
-    /// `approval` is the body of the approving comment.
+    /// `approval` is the body of the approving comment, `flash` what the flash check says.
     fn run_on(
         preset: &str,
         state: &str,
         approval: Option<&str>,
-        flash: Option<&str>,
+        flash: Result<Option<&str>, &str>,
     ) -> (Value, PathBuf, tempfile::TempDir) {
         let tmp = tempfile::tempdir().unwrap();
         let (issue_file, out) = (tmp.path().join("issue.json"), tmp.path().join("out"));
@@ -211,7 +213,10 @@ mod tests {
             out: out.clone(),
             dir: crate::site_task::root().join("presets"),
         };
-        answer(&options, |_| flash.map(str::to_owned)).unwrap();
+        answer(&options, |_| {
+            flash.map(|w| w.map(str::to_owned)).map_err(str::to_owned)
+        })
+        .unwrap();
         let report = fs::read_to_string(out.join("report.json")).unwrap();
         (serde_json::from_str(&report).unwrap(), out, tmp)
     }
@@ -228,7 +233,7 @@ mod tests {
 
     #[test]
     fn the_line_of_the_review_approves_that_version_and_no_other() {
-        let (report, out, _tmp) = run_on(WAVE, "open", None, None);
+        let (report, out, _tmp) = run_on(WAVE, "open", None, Ok(None));
         assert_eq!(
             (&report["status"], &report["kind"], &report["slug"]),
             (&json!("passed"), &json!("effect"), &json!("harbour-road"))
@@ -246,17 +251,17 @@ mod tests {
         );
         let line = approval_line(&out);
 
-        let (report, ..) = run_on(WAVE, "open", Some(&line), None);
+        let (report, ..) = run_on(WAVE, "open", Some(&line), Ok(None));
         assert_eq!(report["status"], "passed");
         // Edited after the review: the old line names nothing, and the answer holds the new one.
         let edited = WAVE.replace("#0000ff", "#00ff00");
-        let (report, out, _tmp) = run_on(&edited, "open", Some(&line), None);
+        let (report, out, _tmp) = run_on(&edited, "open", Some(&line), Ok(None));
         assert_eq!(report["status"], "recheck");
         assert_ne!(approval_line(&out), line);
         // Words count too.
         let renamed = WAVE.replace("mika", "rr");
         assert_eq!(
-            run_on(&renamed, "open", Some(&line), None).0["status"],
+            run_on(&renamed, "open", Some(&line), Ok(None)).0["status"],
             "recheck"
         );
     }
@@ -264,14 +269,32 @@ mod tests {
     #[test]
     fn an_issue_that_is_closed_publishes_nothing() {
         let line = approval::line(&"a".repeat(64));
-        let (report, out, _tmp) = run_on(WAVE, "closed", Some(&line), None);
+        let (report, out, _tmp) = run_on(WAVE, "closed", Some(&line), Ok(None));
         assert_eq!(report["status"], "withdrawn");
         assert!(!out.join("preset.json").exists());
     }
 
     #[test]
+    fn a_warning_stands_before_the_approval_line_and_stops_neither_run() {
+        let warned = Ok(Some("**Flashes while typing.** 6 a second."));
+        let (report, out, _tmp) = run_on(WAVE, "open", None, warned);
+        assert_eq!(report["status"], "passed");
+        let comment = fs::read_to_string(out.join("comment.md")).unwrap();
+        let (before, after) = comment.split_once("Submitted by").unwrap();
+        assert!(before.contains("**Flashes while typing.**"), "{comment}");
+        assert!(after.contains("/approve "), "{comment}");
+        let line = approval_line(&out);
+        let (report, out, _tmp) = run_on(WAVE, "open", Some(&line), warned);
+        assert_eq!(report["status"], "passed");
+        assert!(out.join("preset.json").exists());
+        let (_, out, _tmp) = run_on(WAVE, "open", None, Ok(None));
+        let comment = fs::read_to_string(out.join("comment.md")).unwrap();
+        assert!(!comment.contains("Flashes"), "{comment}");
+    }
+
+    #[test]
     fn a_preset_that_flashes_or_fails_is_refused_and_leaves_no_file() {
-        for (preset, flash) in [(WAVE, Some("9 a second")), ("{", None)] {
+        for (preset, flash) in [(WAVE, Err("9 a second")), ("{", Ok(None))] {
             let (report, out, _tmp) = run_on(preset, "open", None, flash);
             assert_eq!(report["status"], "refused");
             assert!(report["sha256"].is_null() && !out.join("preset.json").exists());

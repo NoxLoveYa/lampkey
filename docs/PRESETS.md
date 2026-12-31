@@ -347,12 +347,27 @@ description and tags come from the preset JSON only.
 - a layer that is switched off or has no strength, and a character that cannot be seen (`text::is_unseen`);
 - the author `Lampkey` or what reads like it; the lighting of a preset there is (names and words aside); a name that
   is, or reads like, one there is (Unicode's confusables, spaces and case aside);
-- flashing (`effects::flash`). The preset is played at 60 frames a second on every layout the app ships and on its
-  own, painted keys and masks placed as the app places them: 12 minutes with nobody typing, a lap of the slowest
-  cycle a preset can set; if it answers typing, 12 minutes of typing (10 presses a second, at most 3 on one key, a
-  held key, a palm); and a minute each at an hour, a day and a week on the clock. The rules are below. A check that is
-  not over after 5 minutes refuses too. The answer says what flashes, with nobody typing or while typing, about how
-  many times a second, and that slower or dimmer changes help.
+- flashing with no fast typing (below). A check that is not over after 5 minutes refuses too. The answer says what
+  flashes, with nobody typing or with keys pressed one at a time, about how many times a second, and that slower or
+  dimmer changes help.
+
+**What is played** (`effects::flash`). The preset is played at 60 frames a second on every layout the app ships and on
+its own, painted keys and masks placed as the app places them. Each run below is 12 minutes, a lap of the slowest
+cycle a preset can set, and a minute more at each of an hour, a day and a week on the clock. A preset that does not
+answer keys has only the first.
+
+| Run | What the hands do | A rule broken |
+|---|---|---|
+| Nobody typing | Nothing. | Refuses. |
+| One key at a time | One press and a minute of nothing, to see what it starts by itself. Then each key in turn, the largest first, held for 5 seconds, one every 6 seconds. | Refuses. |
+| Typing | 10 presses a second (along a row, across the board, on four keys), one key tapped 3 times a second, a held key, eight keys held at once. | Warns. |
+
+The typing is run only for a preset that passed the other two on every layout. **A warning** stands near the top of
+the bot's review, before the approval line, and the owner decides: it says what was done, the worst found on any
+layout (how many flashes a second, the area in cm² and about how many keys, general or red) and that nothing flashes
+without fast typing. It also tells the author that slower or dimmer changes would take it away, which is optional.
+The same rules are held in both, the whole board jumping from dark to bright among them: from one press it refuses, as
+that takes no fast typing, and when only typing brings it, it warns like the rest.
 
 **The flashing rules.** [WCAG 2.3.1](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) allows
 3 general and 3 red flashes within any second, and more only while the area that flashes at the same time is at most
@@ -362,7 +377,7 @@ description and tags come from the preset JSON only.
 - A key takes its whole place in the layout (19.05 mm a unit, 3.6 cm²), so the area is 4.1 units. A lit key's light
   spills past its place, so **3.5 units** are taken: three keys of one unit may flash at once, four side by side may
   not. A large key counts by its size: a space bar of 6.25 units is over the area alone, one of 2 units is not.
-- "At the same time" is not timed by WCAG, so two readings are held and either fails a preset. Keys that each flash
+- "At the same time" is not timed by WCAG, so two readings are held and either breaks the rule. Keys that each flash
   more than 3 times within the same second add up, in step or not (so a checkerboard of keys fails, which is as bright
   overall in every frame: its squares are far over WCAG's 0.1 degree for a fine pattern). And in each circle, the
   area of the keys that got brighter within the last 100 ms, less the area of those that got darker, may not go over
@@ -376,7 +391,7 @@ The check looks at the colours the app sends, not at what a keyboard's LEDs and 
 and the typing above and no other: it cannot promise that a preset is safe for a person with photosensitive epilepsy.
 
 This is stricter than what the built-ins are held to (`no_preset_flashes`: the brightest channel alone), and some of
-them, mostly ones that react to typing, would not pass it.
+them, mostly ones that react to typing, would be warned of (`bass-cut` is one).
 
 The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
 
