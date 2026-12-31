@@ -1,0 +1,56 @@
+name: Report a bug
+description: Something in Lampkey does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please do not post serial numbers.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: A screenshot or a short video helps. You can drop it here.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The steps, one per line. If you do not know, leave it empty.
+  - type: input
+    id: version
+    attributes:
+      label: Lampkey version
+      description: In Lampkey, open Settings, then About.
+      placeholder: 1.2.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Windows+R, type "winver" and press Enter.
+      placeholder: Windows 11, version 25H2
+    validations:
+      required: true
+  - type: input
+    id: keyboard
+    attributes:
+      label: Keyboard model and firmware
+      description: Leave the firmware out if you do not know it.
+      placeholder: Wooting 60HE+, firmware 2.13.0
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Optional. Paste `%LOCALAPPDATA%\lampkey\logs` into the address bar of File Explorer (`led-setter` in place of `lampkey` on an old install), then drop `daemon.log` and `gui.log` here. They can contain your Windows user name, in the paths of files.

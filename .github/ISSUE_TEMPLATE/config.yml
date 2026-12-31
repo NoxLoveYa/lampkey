@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Add a keyboard brand
+    url: https://github.com/NoxLoveYa/lampkey/blob/main/docs/ADDING-A-BRAND.md
+    about: The guide for people who write Rust.
+  - name: Questions about Lampkey
+    url: https://noxloveya.github.io/lampkey/questions.html
+    about: Which keyboards work, why Windows warns you, and what is read from your keys.

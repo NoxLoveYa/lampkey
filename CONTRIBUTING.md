@@ -2,7 +2,7 @@
 
 ## Report a bug or propose something
 
-Open an [issue](https://github.com/NoxLoveYa/lampkey/issues). For a bug, say your Lampkey version, your keyboard, what you did, what you expected and what happened. The logs are `daemon.log` and `gui.log` in `%LOCALAPPDATA%\lampkey\logs` (`led-setter` in place of `lampkey` on an old install). Issues are public: do not post serial numbers.
+There is a form for [a bug](https://github.com/NoxLoveYa/lampkey/issues/new?template=bug.yml) and one for [an idea](https://github.com/NoxLoveYa/lampkey/issues/new?template=idea.yml). The logs are `daemon.log` and `gui.log` in `%LOCALAPPDATA%\lampkey\logs` (`led-setter` in place of `lampkey` on an old install). Issues are public: do not post serial numbers.
 
 For anything larger than a small fix, open an issue before you write code.
 

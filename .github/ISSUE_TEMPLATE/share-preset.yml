@@ -1,7 +1,7 @@
 name: Share a preset
 description: Send a lighting look from Lampkey for everyone to use.
 title: "Preset: "
-# The bot's workflows run for issues with this label.
+# The bot runs on a timer and finds the issues by this label.
 labels: ["preset"]
 body:
   - type: markdown
