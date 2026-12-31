@@ -622,7 +622,8 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     assert_eq!(
         rig.bus.board(PORT),
         shown,
-        "the same frame shows something else after a replug while lit: what start readies or forgets is missing"
+        "the same frame shows something else after a replug while lit: what start readies or forgets is missing, or \
+         it took an older answer for the board"
     );
     rig.provider.release();
     rig.own_light("after a replug while lit and release");
