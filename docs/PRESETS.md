@@ -408,8 +408,10 @@ here it counts, as the app dims and a dimmed board has it below. On a keyboard:
 - Of the brightness a user sets, the steps above are counted for areas in turns, not those between them; the switch
   correction of a keyboard scales the three colour channels unequally, which is not played.
 
-This is stricter than what the built-ins are held to (`no_preset_flashes`: the brightest channel alone), and some of
-them, mostly ones that react to typing, would be warned of (`bass-cut` is one).
+This is stricter than what the built-ins are held to: the brightest channel alone with typing (`no_preset_flashes`), and
+all of these rules only with nobody typing, on three keyboards and 70 seconds of the clock
+(`no_shipped_preset_flashes_with_nobody_typing`). Some of them, mostly ones that react to typing, would be warned of
+(`bass-cut` is one) or refused.
 
 The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
 
