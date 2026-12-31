@@ -8,7 +8,7 @@ use super::{
     gate::{Bus, Collection},
     interface::{Present, collections},
     link::Wire,
-    transfer::{Port, Stuck, open_port},
+    transfer::{Port, Stuck, awake, open_port},
 };
 use crate::{physical_device, system_events::present_usb};
 
@@ -73,7 +73,7 @@ impl Light {
 
 impl Wire for Light {
     fn now(&self) -> Duration {
-        self.port.opened.elapsed()
+        awake()
     }
 
     fn drain(&mut self, limit: Duration) -> io::Result<()> {

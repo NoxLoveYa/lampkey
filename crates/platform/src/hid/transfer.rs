@@ -6,7 +6,7 @@ use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr,
     sync::{Arc, LazyLock, Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use widestring::U16CString;
@@ -19,6 +19,7 @@ use windows_sys::Win32::{
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
         Threading::{CreateEventW, WaitForSingleObject},
+        WindowsProgramming::QueryUnbiasedInterruptTime,
     },
 };
 
@@ -80,6 +81,15 @@ impl Transfer {
     }
 }
 
+/// How long this PC has been awake since it started. `Instant` goes on while it sleeps: a transfer that a system sleep
+/// cut in two would count as hours late, and its board as one that hangs.
+pub fn awake() -> Duration {
+    let mut hundreds_of_ns = 0;
+    // SAFETY: writes one number.
+    unsafe { QueryUnbiasedInterruptTime(&mut hundreds_of_ns) };
+    Duration::from_nanos(hundreds_of_ns * 100)
+}
+
 /// Whether the event `ready` is signalled within `limit`: its transfer is over then.
 pub fn signalled_within(ready: HANDLE, limit: Duration) -> bool {
     let ms = limit.as_nanos().div_ceil(1_000_000).min(60_000) as u32;
@@ -133,7 +143,6 @@ pub struct Port {
     pub path: String,
     pub file: Arc<OwnedHandle>,
     pub input: usize,
-    pub opened: Instant,
     pub stuck: Stuck,
     /// A transfer of this port did not end: it does nothing more.
     pub dead: bool,
@@ -162,7 +171,6 @@ impl Port {
             path,
             file: Arc::new(file),
             input,
-            opened: Instant::now(),
             stuck,
             dead: false,
             late: false,
