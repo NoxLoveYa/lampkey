@@ -82,7 +82,12 @@ jobs:
         run: |
           cargo run --locked -p xtask -- catalog-verify ||
             echo "::warning file=catalog/catalog.json::Not signed as it is. Expected until the catalog workflow has signed it on main; no release can be built before that."
-      - run: cargo run --locked -p xtask -- presets check
+      # On a pull request also the flashing of the shared presets it adds or changes, as the bot checks it for the
+      # form. Those that were there are not played again.
+      - name: The presets
+        env:
+          BASE: ${{ github.base_ref }}
+        run: cargo run --locked -p xtask -- presets check ${BASE:+--base "origin/$BASE"}
       # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
       - run: cargo run --locked -p xtask -- layouts
       # Only index-bot.yml writes presets/index.json, from the files on main.

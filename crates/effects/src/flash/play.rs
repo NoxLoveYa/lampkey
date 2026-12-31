@@ -1,5 +1,5 @@
-//! Plays a stack as the engine does, at 60 frames a second, with nobody typing, with one key at a time and with
-//! typing, and holds what reaches the keys to the rules of [`crate::flash`].
+//! Plays a stack as the engine does, at 60 frames a second, with nobody typing, with one key on a board at rest and
+//! with typing, and holds what reaches the keys to the rules of [`crate::flash`].
 
 use std::{
     fmt,
@@ -16,7 +16,7 @@ use led_core::{KeyEvent, Layer, Layout, Rgb};
 use super::{
     Rule,
     area::Sight,
-    hands::{Fingers, Hands, Play},
+    hands::{Fingers, HELD, Hands, ONCE, Play, QUIET, TAP, TURN},
     measure::{SECOND, linear},
     watch::Watch,
 };
@@ -26,6 +26,8 @@ use crate::{Compositor, KeyGrid, Next};
 const FRAME: Duration = Duration::from_micros(16_667);
 /// Frames played on after a rule is broken, to find how often and how much of it.
 const LOOK_ON: usize = 5 * SECOND as usize;
+/// Frames without a reaction after which a board a key was pressed on is at rest again.
+const SETTLED: usize = 3 * SECOND as usize;
 /// A key unit of 19.05 mm, squared, in cm².
 const UNIT_CM2: f32 = 1.905 * 1.905;
 
@@ -34,7 +36,8 @@ const UNIT_CM2: f32 = 1.905 * 1.905;
 pub struct Scope {
     /// Seconds with nobody typing, from the start of the clock. A stack that says it stands still stops sooner.
     pub idle: u32,
-    /// Seconds with one key at a time, and again with typing, for a stack that answers keys.
+    /// For a stack that answers keys: seconds with keys pressed in turn, and again with typing; the most seconds a
+    /// single press is followed for. 0 plays no keys.
     pub typing: u32,
     /// Also this many seconds from each of these later times on the clock (seconds): where layers that run at their
     /// own speeds have drifted apart.
@@ -117,9 +120,9 @@ impl fmt::Display for Flash {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Verdict {
     Passes,
-    /// It flashes with no fast typing: with nobody typing, or with one key at a time.
+    /// It flashes with no typing: with nobody there, or from one key pressed or held on a board at rest.
     Flashes(Flash),
-    /// It flashes only while someone types. The worst found, on any stage.
+    /// It flashes only while someone types, also seconds between two keys. The worst found, on any stage.
     WhileTyping(Flash),
     /// It could not be played to the end in the time given, so nothing is known.
     TooLong,
@@ -128,8 +131,8 @@ pub enum Verdict {
 /// Whether anything flashes too often under `stages`: the layers (top first, as a profile) as each layout shows them.
 /// Stages that look alike are played once, on as many threads as there are cores, for at most `limit`.
 ///
-/// Every stage is first played with nobody typing and with one key at a time; a failure there is that of the first
-/// stage that fails. Only a stack that passes that on all of them is then typed on.
+/// Every stage is first played with nobody typing and with one key at a time, each on a board at rest; a failure there
+/// is that of the first stage that fails. Only a stack that passes that on all of them is then typed on.
 pub fn check(stages: &[(Layout, Vec<Layer>)], scope: Scope, limit: Duration) -> Verdict {
     let end = Instant::now() + limit;
     judge(stages, scope, &|| Instant::now() >= end)
@@ -160,9 +163,9 @@ type Late<'a> = &'a (dyn Fn() -> bool + Sync);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
-    /// Nobody typing, and one key at a time: a flash refuses, so the first is enough.
+    /// Nobody typing, and one press or one held key on a board at rest: a flash refuses, so the first is enough.
     Calm,
-    /// Typing: every stage is played to the end, for the worst.
+    /// Typing, also slow: every stage is played to the end, for the worst.
     Typing,
 }
 
@@ -233,27 +236,48 @@ fn stage(
     if layout.keys.is_empty() {
         return Ok(None);
     }
-    let reads = Compositor::new(layers).needs_input();
+    let reads = scope.typing > 0 && Compositor::new(layers).needs_input();
     let (starts, seconds) = scope.later;
-    let later = |play| starts.iter().map(move |&from| (from, seconds, play));
-    let mut runs: Vec<(u64, u32, Play)> = Vec::new();
+    let frames = |seconds: u32| seconds as usize * SECOND as usize;
+    let sight = Sight::new(layout);
+    let fingers = Fingers::new(layout);
+    // Each run: when it starts on the clock (seconds), the most frames of it, and the hands.
+    let mut runs: Vec<(u64, usize, Play)> = Vec::new();
+    let through = |runs: &mut Vec<(u64, usize, Play)>, typing: u32, play| {
+        runs.push((0, frames(typing), play));
+        runs.extend(starts.iter().map(|&from| (from, frames(seconds), play)));
+    };
     match part {
         Part::Calm => {
-            runs.push((0, scope.idle, Play::Nobody));
-            runs.extend(later(Play::Nobody));
+            through(&mut runs, scope.idle, Play::Nobody);
             if reads {
-                runs.push((0, scope.typing, Play::OneKey));
-                runs.extend(later(Play::OneKey));
+                let quiet = QUIET.min(frames(scope.typing));
+                // A press of each key on a board of its own, each at another moment of the clock. The first key is
+                // also held for as long as a press is followed: what takes that long to start.
+                let mut press = |from: u64, turn: usize, slot| {
+                    let from = from + (turn * TURN) as u64 / u64::from(SECOND);
+                    let long = if turn == 0 { quiet.max(HELD) } else { HELD };
+                    for down in [TAP, long] {
+                        runs.push((from, ONCE + down + quiet, Play::Press { slot, down }));
+                    }
+                };
+                for (turn, &slot) in fingers.order().iter().enumerate() {
+                    press(0, turn, slot);
+                }
+                for &from in starts {
+                    let some = fingers.order().iter().take(frames(seconds) / TURN);
+                    for (turn, &slot) in some.enumerate() {
+                        press(from, turn, slot);
+                    }
+                }
             }
         }
         Part::Typing if reads => {
-            runs.push((0, scope.typing, Play::Typing));
-            runs.extend(later(Play::Typing));
+            through(&mut runs, scope.typing, Play::InTurn);
+            through(&mut runs, scope.typing, Play::Typing);
         }
         Part::Typing => {}
     }
-    let sight = Sight::new(layout);
-    let fingers = Fingers::new(layout);
     let mut worst: Option<Flash> = None;
     for one in runs {
         if let Some(flash) = run((layers, layout, &sight, &fingers), one, late)? {
@@ -268,14 +292,14 @@ fn stage(
     Ok(worst)
 }
 
-/// One run: `seconds` from `from` on the engine's clock. With nobody or one key at a time, the first rule broken and
-/// how bad it gets in the seconds after; with typing, the worst of the whole run.
+/// One run: at most `frames` from `from` seconds on the engine's clock. With nobody or one press, the first rule
+/// broken and how bad it gets in the seconds after; with typing, the worst of the whole run.
 fn run(
     (layers, layout, sight, fingers): (&[Layer], &Layout, &Sight, &Fingers),
-    (from, seconds, play): (u64, u32, Play),
+    (from, frames, play): (u64, usize, Play),
     late: Late,
 ) -> Result<Option<Flash>, TimeUp> {
-    let typing = play == Play::Typing;
+    let typing = matches!(play, Play::InTurn | Play::Typing);
     let mut compositor = Compositor::new(layers);
     let grid = KeyGrid::from_layout(layout);
     let mut watch = Watch::new(sight, grid.len());
@@ -283,9 +307,10 @@ fn run(
     let mut means = [0.0f32; 7];
     let mut t = Duration::from_secs(from);
     let mut first: Option<Flash> = None;
-    let frames = seconds as usize * SECOND as usize;
     let mut last = frames;
     let mut frame = 0;
+    // Frames without a reaction since the key of a single press went up.
+    let mut settled = 0;
     while frame < last {
         if frame % SECOND as usize == 0 && late() {
             // What was found so far refuses; as the worst of typing it would only warn, of a preset not checked.
@@ -351,6 +376,16 @@ fn run(
         // Nothing changes until the effect does, or until a key: there is nothing more to see.
         if play == Play::Nobody && matches!(next, Next::Static | Next::OnInput) && frame > 2 {
             break;
+        }
+        // One press: over once the key is up and nothing answers it any more.
+        if let Play::Press { down, .. } = play
+            && frame > ONCE + down
+        {
+            let answering = compositor.reactive_animating();
+            settled = if answering { 0 } else { settled + 1 };
+            if settled >= SETTLED || matches!(next, Next::Static | Next::OnInput) {
+                break;
+            }
         }
         frame += 1;
     }

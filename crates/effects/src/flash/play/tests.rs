@@ -126,7 +126,7 @@ fn a_calm_board_that_flashes_under_one_key_is_refused() {
     // The fade is over before the strobe has flashed four times: only a held key shows it.
     let held = refused(check(&[on(board_60(), revealed(4.0))], SHORT, LONG));
     assert_eq!(held.hands, Hands::OneKey, "{held}");
-    assert_eq!(held.doing, "keys held one at a time", "{held}");
+    assert_eq!(held.doing, "one key held", "{held}");
     // A fade of 11 s: one tap, and it goes on by itself.
     let tapped = refused(check(&[on(board_60(), revealed(0.1))], SHORT, LONG));
     assert_eq!(tapped.doing, "one key pressed once", "{tapped}");

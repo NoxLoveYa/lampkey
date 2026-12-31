@@ -3,9 +3,9 @@
 //!
 //! # What refuses and what warns
 //!
-//! A stack that breaks a rule with nobody typing, or with keys pressed or held one at a time, is refused
-//! ([`Verdict::Flashes`]). One that breaks a rule only while someone types is for the owner to decide
-//! ([`Verdict::WhileTyping`]). The rules are the same in both.
+//! A stack that breaks a rule with nobody typing, or from one key pressed or held on a board at rest, is refused
+//! ([`Verdict::Flashes`]). One that needs several presses for it, also seconds apart, is typing: it is for the owner
+//! to decide ([`Verdict::WhileTyping`]). The rules are the same in both.
 //!
 //! # WCAG's rule
 //!
@@ -13,7 +13,8 @@
 //! combined area of flashes occurring concurrently occupies no more than a total of .006 steradians within any 10
 //! degree visual field" (<https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds>).
 //!
-//! - A general flash: relative luminance up by 0.1 after a fall as large, the darker state below 0.8.
+//! - A general flash: relative luminance up by 0.1 after a fall as large. WCAG leaves out a pair whose darker state is
+//!   above 0.8; it is counted here, as the app dims and dimmed it is below.
 //! - A red flash: the same of a saturated red, `R / (R + G + B) >= 0.8` in linear light, in either state, by WCAG's
 //!   two working definitions, `(R - G - B) * 320` changing by more than 20 or the CIE 1976 UCS chromaticity by more
 //!   than 0.2.
@@ -38,6 +39,8 @@
 //!   times a second fails, though no key alone does. The circle's light has to go the same way, by at least what that
 //!   area gains from 0.1 of luminance (or that much red). Light that moves across the board, rain or stars brighten
 //!   about as much as they darken and do not count; areas that take turns with a dark gap between them do.
+//!   Keys that darken a little would hold that difference down at full light and no longer count on a dimmed board,
+//!   so it is also counted on the frame dimmed as the app dims it, to 90 to 40 % in steps of 10, each on its own.
 //!
 //! # Beside WCAG
 //!

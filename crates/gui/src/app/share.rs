@@ -59,7 +59,7 @@ struct Words {
 pub(super) struct Page {
     of: Shared,
     title: String,
-    /// What is sent of the light, the layers that show ([`for_sharing`]), as the stage shows it: a change of the look
+    /// What is sent of the light, the layers that give light ([`for_sharing`]), as the stage shows it: a change of the look
     /// after this does not reach the form. Or why it cannot be shared at all.
     base: Result<Preset, &'static str>,
     /// The light has layers that are not in `base`.
@@ -277,7 +277,7 @@ fn public_text(of: &Shared, names: &str, copies: bool, left_out: bool) -> (Strin
         format!(" In it: {names}.")
     };
     let out = if left_out {
-        " Layers that are off or at zero strength are left out."
+        " Layers that give no light are left out."
     } else {
         ""
     };
@@ -347,14 +347,14 @@ impl Page {
 
 const NO_BOARD: &str =
     "Connect your keyboard first: painted keys have to say which one they are from.";
-const NOTHING_SHOWN: &str = "Every layer is off or at zero strength, so there is nothing to share.";
+const NOTHING_SHOWN: &str = "No layer gives any light, so there is nothing to share.";
 
 /// What is sent of a look, without words.
 fn of_look(look: &Profile, layout: Option<&Layout>) -> Result<Preset, &'static str> {
     // Before it is built: painted keys that are not sent ask for no keyboard.
     let mut shown = look.clone();
-    shown.layers.retain(Layer::is_active);
-    if shown.layers.is_empty() {
+    shown.layers.retain(Layer::is_lit);
+    if shown.layers.is_empty() || shown.brightness <= 0.0 {
         return Err(NOTHING_SHOWN);
     }
     presets::build(Subject::Profile(&shown), &look.name, "", layout).map_err(|why| {
@@ -423,7 +423,7 @@ impl App {
     /// there (yet).
     fn share_base(&self, of: &Shared) -> Option<(String, Result<Preset, &'static str>, bool)> {
         let s = self.state.borrow();
-        let left_out = |layers: &[Layer]| layers.iter().any(|l| !l.is_active());
+        let left_out = |layers: &[Layer]| layers.iter().any(|l| !l.is_lit());
         match of {
             Shared::Look(id) => {
                 let shown = s.draft.as_ref().map(Draft::profile).filter(|p| &p.id == id);
@@ -434,7 +434,7 @@ impl App {
             Shared::Own(key) => {
                 let preset = s.presets.entry(key)?.preset()?;
                 let sent = for_sharing(preset);
-                let base = if sent.layers.is_empty() {
+                let base = if sent.layers.is_empty() || sent.brightness <= 0.0 {
                     Err(NOTHING_SHOWN)
                 } else {
                     Ok(sent)
@@ -834,6 +834,20 @@ mod tests {
             ..presets_look()
         };
         assert_eq!(of_look(&dark, None), Err(NOTHING_SHOWN));
+        let mut unlit = painted().remove(1);
+        unlit.brightness = 0.0;
+        for look in [
+            Profile {
+                layers: vec![unlit],
+                ..presets_look()
+            },
+            Profile {
+                brightness: 0.0,
+                ..presets_look()
+            },
+        ] {
+            assert_eq!(of_look(&look, None), Err(NOTHING_SHOWN));
+        }
     }
 
     #[test]

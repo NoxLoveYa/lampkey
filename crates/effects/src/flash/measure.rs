@@ -1,14 +1,14 @@
 //! The measures of one key: how often it went up by each in the last second, and whether it changed by one between two
 //! moments.
 
+use std::sync::LazyLock;
+
 use led_core::Rgb;
 
 /// Frames in a second.
 pub(super) const SECOND: u32 = 60;
 const VALUE_SWING: f32 = 102.0 / 255.0;
 const LUMINANCE_SWING: f32 = 0.1;
-/// Above this luminance the darker state is too bright for a general flash.
-const DARK_ENOUGH: f32 = 0.8;
 /// Of `(R - G - B) * 320`: more than this is a red transition.
 const RED_SWING: f32 = 20.0;
 const CHROMA_SWING: f32 = 0.2;
@@ -25,6 +25,7 @@ pub(super) const MEASURES: usize = 4;
 /// What the measures read of a colour.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Sample {
+    pub(super) color: Rgb,
     /// The brightest channel, `0.0..=1.0`.
     value: f32,
     /// Relative luminance.
@@ -46,6 +47,7 @@ impl Sample {
         let z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
         let d = x + 15.0 * y + 3.0 * z;
         Self {
+            color: c,
             value: f32::from(c.r.max(c.g).max(c.b)) / 255.0,
             luminance: y,
             redness: (r - g - b).max(0.0) * 320.0,
@@ -68,14 +70,13 @@ impl Sample {
         self.level(measure) - before.level(measure)
     }
 
-    /// The least of that light a change of `units` key units gains when each takes one of the two changes of a flash.
-    pub(super) fn least_gain(units: f32, measure: usize) -> f32 {
-        units
-            * if measure == GENERAL {
-                LUMINANCE_SWING
-            } else {
-                RED_SWING / 320.0
-            }
+    /// The smallest change of that light that is one of the two of a flash.
+    pub(super) fn swing(measure: usize) -> f32 {
+        if measure == GENERAL {
+            LUMINANCE_SWING
+        } else {
+            RED_SWING / 320.0
+        }
     }
 
     /// Whether going from `before` to this is one of the two changes of a flash by the WCAG measure `measure`: `1.0`
@@ -84,8 +85,7 @@ impl Sample {
         let (by, up) = match measure {
             GENERAL => {
                 let by = self.luminance - before.luminance;
-                let dark = self.luminance.min(before.luminance) < DARK_ENOUGH;
-                (dark && by.abs() >= LUMINANCE_SWING, by > 0.0)
+                (by.abs() >= LUMINANCE_SWING, by > 0.0)
             }
             RED => {
                 let by = self.redness - before.redness;
@@ -144,26 +144,25 @@ struct Zigzag {
 }
 
 impl Zigzag {
-    /// `Some(low)` when `x` is a rise of at least `swing` from the lowest value since the last fall.
-    fn rise(&mut self, x: f32, swing: f32) -> Option<f32> {
+    /// Whether `x` is a rise of at least `swing` from the lowest value since the last fall.
+    fn rise(&mut self, x: f32, swing: f32) -> bool {
         if !std::mem::replace(&mut self.started, true) {
             self.mark = x;
-            return None;
+            return false;
         }
         if self.up {
             self.mark = self.mark.max(x);
             if self.mark - x >= swing {
                 (self.up, self.mark) = (false, x);
             }
-            return None;
+            return false;
         }
         self.mark = self.mark.min(x);
         if x - self.mark < swing {
-            return None;
+            return false;
         }
-        let low = self.mark;
         (self.up, self.mark) = (true, x);
-        Some(low)
+        true
     }
 }
 
@@ -190,19 +189,12 @@ impl Key {
     /// The colour of this key in `frame`: by which measures it rose.
     pub(super) fn frame(&mut self, frame: u32, c: &Sample) -> [bool; MEASURES] {
         let mut rose = [false; MEASURES];
-        rose[VALUE] = self
-            .value
-            .rise(c.value, VALUE_SWING - 0.5 / 255.0)
-            .is_some();
-        rose[GENERAL] = self
-            .general
-            .rise(c.luminance, LUMINANCE_SWING)
-            .is_some_and(|low| low < DARK_ENOUGH);
+        rose[VALUE] = self.value.rise(c.value, VALUE_SWING - 0.5 / 255.0);
+        rose[GENERAL] = self.general.rise(c.luminance, LUMINANCE_SWING);
         if c.redness <= self.red.mark {
             self.red_low = c.saturated;
         }
-        rose[RED] =
-            self.red.rise(c.redness, RED_SWING + 0.001).is_some() && (c.saturated || self.red_low);
+        rose[RED] = self.red.rise(c.redness, RED_SWING + 0.001) && (c.saturated || self.red_low);
         // By chromaticity: a change into saturated red from a colour far from it.
         if let Some(chroma) = c.chroma {
             let now = Hue {
@@ -233,14 +225,21 @@ impl Key {
     }
 }
 
+/// Every sRGB channel value in linear light: read for each key of each frame, on every board.
+static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|c| {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
 /// An sRGB channel in linear light.
 pub(super) fn linear(c: u8) -> f32 {
-    let c = f32::from(c) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    LINEAR[usize::from(c)]
 }
 
 #[cfg(test)]

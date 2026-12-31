@@ -325,11 +325,11 @@ preset-publish.yml: may this account approve? → preset-release.yml:
 - `ShareLink::Filled { url }`: open it. The form holds the title and the preset.
 - `ShareLink::Paste { url, text }`: the preset is too long for a link. Put `text` on the clipboard,
   open `url` (the form with the title only) and ask the person to paste into the field "Preset".
-- `Err`: the bot would refuse it (no layout for painted keys, no layer that shows, a character that cannot be seen,
+- `Err`: the bot would refuse it (no layout for painted keys, no layer that gives light, a brightness of 0, a character that cannot be seen,
   the author `Lampkey`, over 64 KiB).
 
-Layers that are switched off or have no strength are left out (`for_sharing`). The text is compact JSON with every
-default left out. A link is `Filled` when the sign-in link
+Layers that give no light (off, or at zero strength or brightness) are left out (`for_sharing`). The text is compact
+JSON with every default left out. A link is `Filled` when the sign-in link
 GitHub builds from it (the whole link encoded again) is at most 6,800 bytes (`LOGIN_LINK_LIMIT`).
 
 - Measured on 2026-12-30, signed out: that sign-in page answered at 6,997 bytes and failed at
@@ -346,34 +346,40 @@ description and tags come from the preset JSON only.
 
 - a CC0 box that is not ticked beside the whole sentence of the form;
 - a preset `Preset::parse` or `validate_for_sharing` refuses, an unknown layout or key, an index over its limits;
-- a layer that is switched off or has no strength, and a character that cannot be seen (`text::is_unseen`);
+- a layer that gives no light (off, or its strength or brightness is 0), a preset at brightness 0, and a character that
+  cannot be seen (`text::is_unseen`);
 - the author `Lampkey` or what reads like it; the lighting of a preset there is (names and words aside); a name that
   is, or reads like, one there is (Unicode's confusables, spaces and case aside);
-- flashing with no fast typing (below). A check that is not over after 5 minutes refuses too. The answer says what
-  flashes, with nobody typing or with keys pressed one at a time, about how many times a second, and that slower or
-  dimmer changes help.
+- flashing with nobody typing, or from one press or one held key, and a layer that does so on its own (below). A check
+  that is not over after 5 minutes refuses too. The answer says what flashes, when, about how many times a second, and
+  that slower or dimmer changes help.
 
 **What is played** (`effects::flash`). The preset is played at 60 frames a second on every layout the app ships and on
-its own, painted keys and masks placed as the app places them. Each run below is 12 minutes, a lap of the slowest
-cycle a preset can set, and a minute more at each of an hour, a day and a week on the clock. A preset that does not
-answer keys has only the first.
+its own, painted keys and masks placed as the app places them. A long run is 12 minutes, a lap of the slowest cycle a
+preset can set, and a minute more at each of an hour, a day and a week on the clock. A preset that does not answer keys
+has only the first.
 
 | Run | What the hands do | A rule broken |
 |---|---|---|
-| Nobody typing | Nothing. | Refuses. |
-| One key at a time | One press and a minute of nothing, to see what it starts by itself. Then each key in turn, the largest first, held for 5 seconds, one every 6 seconds. | Refuses. |
-| Typing | 10 presses a second (along a row, across the board, on four keys), one key tapped 3 times a second, a held key, eight keys held at once. | Warns. |
+| Nobody typing | Nothing, for a long run. | Refuses. |
+| One key on a board at rest | Each key, tapped and held for 5 seconds, each time on a fresh board and at another moment of the clock, followed until the board is at rest again, at most a minute. | Refuses. |
+| Keys one after another | One press and a minute of nothing, then each key in turn, the largest first, held for 5 seconds, one every 6 seconds, for a long run. | Warns. |
+| Typing | For a long run: 10 presses a second (along a row, across the board, on four keys), one key tapped 3 times a second, a held key, eight keys held at once. | Warns. |
 
-The typing is run only for a preset that passed the other two on every layout. **A warning** stands near the top of
+The line between the two: what one press or one held key causes refuses, what takes several presses is typing. The
+last two runs are played only for a preset that passed the others on every layout. **A warning** stands near the top of
 the bot's review, before the approval line, and the owner decides: it says what was done, the worst found on any
 layout (how many flashes a second, the area in cm² and about how many keys, general or red) and that nothing flashes
-without fast typing. It also tells the author that slower or dimmer changes would take it away, which is optional.
-The same rules are held in both, the whole board jumping from dark to bright among them: from one press it refuses, as
-that takes no fast typing, and when only typing brings it, it warns like the rest.
+without typing. It also tells the author that slower or dimmer changes would take it away, which is optional.
+
+**Each layer on its own** is played too, with nobody typing, at full brightness and strength, on the preset's layout
+and four that stand for all (full size, 60 %, split space bar, small pad): it can be taken out of the preset. A failure
+refuses.
 
 **The flashing rules.** [WCAG 2.3.1](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) allows
 3 general and 3 red flashes within any second, and more only while the area that flashes at the same time is at most
-0.006 steradian within any 10 degree circle of sight. On a keyboard:
+0.006 steradian within any 10 degree circle of sight. It leaves out a general flash whose darker state is above 0.8;
+here it counts, as the app dims and a dimmed board has it below. On a keyboard:
 
 - The viewer is near, 50 cm from the keys and straight on: the circle has a radius of 4.4 cm, the area is 15 cm².
 - A key takes its whole place in the layout (19.05 mm a unit, 3.6 cm²), so the area is 4.1 units. A lit key's light
@@ -385,12 +391,22 @@ that takes no fast typing, and when only typing brings it, it warns like the res
   area of the keys that got brighter within the last 100 ms, less the area of those that got darker, may not go over
   the area up and then down more than 3 times a second, also when areas take turns and no key alone does. The light
   in the circle has to go the same way, by at least what that area gains from 0.1 of luminance (or that much red).
-  Light that moves across the board, rain or stars brighten about as much as they darken and do not count.
+  Light that moves across the board, rain or stars brighten about as much as they darken and do not count. Keys that
+  darken a little would hold that difference down at full light and drop out on a dimmed board, so this is also counted
+  on the colours dimmed as the app dims them, to 90, 80, 70, 60, 50 and 40 %, each on its own.
 - Beside WCAG: no one key may go from dark to bright more than 3 times a second by its brightest channel (0.4 of
   full), and the board as a whole may not jump from dark to bright within 100 ms.
 
-The check looks at the colours the app sends, not at what a keyboard's LEDs and keycaps make of them, at the viewer
-and the typing above and no other: it cannot promise that a preset is safe for a person with photosensitive epilepsy.
+**What the check cannot bound.** It cannot promise that a preset is safe for a person with photosensitive epilepsy:
+
+- It looks at the colours the app computes, not at what a keyboard's LEDs and keycaps make of them, for the viewer and
+  the typing above and no other.
+- It plays at 60 frames a second from the times on the clock above. The daemon runs on its own clock and renders at the
+  frame rate of the user's settings, the profile and the keyboard: other moments of the same lighting are shown.
+- It plays the preset as the whole look. A layer added to another look mixes with that look's layers, and what the
+  keyboard draws over a look (its signs) is not played.
+- Of the brightness a user sets, the steps above are counted for areas in turns, not those between them; the switch
+  correction of a keyboard scales the three colour channels unequally, which is not played.
 
 This is stricter than what the built-ins are held to (`no_preset_flashes`: the brightest channel alone), and some of
 them, mostly ones that react to typing, would be warned of (`bass-cut` is one).
@@ -404,22 +420,44 @@ from the author name written in the preset; points out names that mix writing sy
 **Approval** is a new comment that is `/approve <code>` and nothing else, by someone with write access. The code is
 the SHA-256 of the reviewed file, so it names one version. It publishes only if, right before the push, the comment is
 unedited and still there, its author may write, the issue is this one of this repository, open, unlocked, not
-published and not closed, locked or moved since the comment, and its text is unchanged and still gives that file. To
-take an approval back before the push, delete the comment, or close or lock the issue. Labels only show the state.
+published and not closed, locked or moved since the comment, and its text is unchanged and still gives that file. The
+comment has to be the one that started the run, by the same person, not through an app. To take an approval back before
+the push, delete the comment, or close or lock the issue. The commit is made first and the comment and then the issue
+are read last, so what is left is the moment between that reading and the push: what is done in it comes too late.
+Labels only show the state.
 
-**One commit.** The preset is checked and committed against one commit of `main`; if `main` moved, it is checked again
-on the new one (three tries, then the run fails). The index files are built the same way and never rebased. A run that
-died after its push goes on from its commit: use "Re-run failed jobs".
+**One commit.** The preset is checked and committed against one commit of `main`, and pushed with that commit as the
+one `main` must still be (`--force-with-lease`), so a `main` that moved, forward or back, is not written to: the preset
+is checked again on the new one (three tries, then the run fails). The index files are built from the head of `main`
+and pushed the same way, never rebased. The preset's commit records the issue, the approval comment, the file and its
+digest in trailers. A run that died after its push goes on from that record, without the comment: use "Re-run failed
+jobs". A preset that was removed or changed since is neither put back nor called live. The site is always built from
+`main`; after "Re-run failed jobs" on an old build it is not deployed once `main` went on ("Re-run all jobs").
 
 **Limits,** before anything is built: a GitHub account starts at most 10 checks a day, all of them together 60 (one
-account counts for 10 at most in that), and nobody has more than 3 presets waiting. A check is a run of
-`preset-check.yml` in the last 24 hours (an edit of the text is one). The bot says so once on the issue. Nothing runs
-for other issues.
+account counts for 10 at most in that), and nobody has more than 3 presets waiting: older open ones, and newer ones
+that passed. A check is a run of `preset-check.yml` in the last 24 hours that ran or runs (an edit of the text is one).
+A denied run cancels itself and a replaced one is cancelled, so neither counts. The bot says so once on the issue.
+Nothing runs for other issues. Someone with write access can check any issue whatever the count: Actions,
+preset-check, "Run workflow", the issue's number. Publishing by hand is the `/approve` comment, which never counts.
+
+A comment starts a runner only if it begins with `/approve` and comes from an owner, member or collaborator; the
+account's write access is asked before anything is checked out.
+
+Limits of GitHub that stay: every new or edited issue of the form still starts a short job that only counts (a stranger
+cannot be stopped from opening issues); runs that start at the same moment can all pass the count before any is seen by
+the others; a run whose cancel fails counts; "Re-run" of a run counts it once, as who started it.
 
 **Security:** issue and comment texts are never put into a command. Jobs that run code of the repository on them have
 a read-only token and save no cache; jobs that write run none of it, and take from the others only the expected files,
 by artifact id, with a path built from a checked kind and slug. The shell steps are in `.github/scripts/preset`, tested
 in `xtask` against a fake `gh`.
+
+**A pull request** does not go round the check. `presets check` holds every file that is not Lampkey's own to the same
+rules as the form: layers and preset that give light, no copy of another's lighting, no name that reads like another's,
+no hidden characters, not the author `Lampkey`. With `--base REF`, as CI runs it on a pull request, it also plays the
+new and changed files for flashing: a refusal fails, a warning is printed and passes. Files that were there before are
+not played again, so CI stays quick however many there are.
 
 ### 9.3 Owner: once, before the merge to `main`
 
@@ -448,7 +486,8 @@ The bot is open to everyone with a GitHub account from the merge on.
    gh api repos/NoxLoveYa/lampkey/collaborators --jq '.[] | select(.permissions.push) | .login'
    ```
 
-4. If `main` gets branch protection, the workflows' bot must be allowed to push.
+4. If `main` gets branch protection, the workflows' bot must be allowed to push. It pushes with
+   `--force-with-lease`, only ever one commit onto the head it names, which a rule against force pushes lets through.
 5. Watch the repository's issues (Watch, Custom, Issues) to hear of new presets.
 
 ### 9.4 Owner: try the whole flow

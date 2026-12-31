@@ -91,23 +91,27 @@ pub struct Form {
 pub fn read_form(body: &str) -> Form {
     let body = body.replace("\r\n", "\n");
     let preset = section(&body, "Preset").map(unfence).unwrap_or_default();
+    // The one line under the heading that is not blank, from its first column: not in a code block, a quote or a
+    // comment, and with nothing beside it that takes it back.
     let cc0 = section(&body, "Licence").is_some_and(|lines| {
-        lines.iter().any(|line| {
-            let line = line.trim();
-            ["- [x] ", "- [X] "]
-                .iter()
-                .any(|tick| line.strip_prefix(tick) == Some(CC0_SENTENCE))
-        })
+        let mut filled = lines.iter().filter(|l| !l.trim().is_empty());
+        let (Some(line), None) = (filled.next(), filled.next()) else {
+            return false;
+        };
+        ["- [x] ", "- [X] "]
+            .iter()
+            .any(|tick| line.trim_end().strip_prefix(tick) == Some(CC0_SENTENCE))
     });
     Form { preset, cc0 }
 }
 
 /// The lines under the first heading `### name` that stands outside a code block, up to the next one that does.
 fn section<'a>(body: &'a str, name: &str) -> Option<Vec<&'a str>> {
-    let mut fence = 0;
+    // The fence of the code block the line is in: its character and length.
+    let mut fence: Option<(char, usize)> = None;
     let mut found: Option<Vec<&str>> = None;
     for line in body.lines() {
-        if fence == 0 && line.starts_with("### ") {
+        if fence.is_none() && line.starts_with("### ") {
             if found.is_some() {
                 break;
             }
@@ -116,11 +120,21 @@ fn section<'a>(body: &'a str, name: &str) -> Option<Vec<&'a str>> {
             }
             continue;
         }
-        let ticks = line.chars().take_while(|&c| c == '`').count();
-        if fence == 0 && ticks >= 3 {
-            fence = ticks;
-        } else if fence > 0 && ticks >= fence && line.trim_end().len() == ticks {
-            fence = 0;
+        // As Markdown has it: three or more of ` or ~, after at most three spaces.
+        let start = line.trim_start_matches(' ');
+        if line.len() - start.len() <= 3
+            && let Some(mark @ ('`' | '~')) = start.chars().next()
+        {
+            let run = start.chars().take_while(|&c| c == mark).count();
+            match fence {
+                None if run >= 3 => fence = Some((mark, run)),
+                Some((open, length))
+                    if mark == open && run >= length && start.trim_end().len() == run =>
+                {
+                    fence = None;
+                }
+                _ => {}
+            }
         }
         if let Some(lines) = &mut found {
             lines.push(line);
@@ -177,6 +191,25 @@ mod tests {
         ] {
             assert!(!read_form(&bad).cc0, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_licence_is_the_one_line_under_its_heading_and_in_no_code_block() {
+        let ticked = format!("- [X] {CC0_SENTENCE}");
+        for bad in [
+            format!("{}\nNo, I keep all rights.", body()),
+            format!("{}\n- [ ] {CC0_SENTENCE}", body()),
+            body().replace(&ticked, &format!("    {ticked}")),
+            body().replace(&ticked, &format!("> {ticked}")),
+            body().replace(&ticked, &format!("```\n{ticked}\n```")),
+            body().replace(&ticked, &format!("<!--\n{ticked}\n-->")),
+            // The heading and the line in a block of tildes, or of an indented fence, that another heading ends.
+            format!("~~~\n### Licence\n{ticked}\n### End\n~~~\n"),
+            format!("  ```\n### Licence\n{ticked}\n### End\n  ```\n"),
+        ] {
+            assert!(!read_form(&bad).cc0, "{bad}");
+        }
+        assert!(read_form(&format!("{}\n\n  \n", body())).cc0);
     }
 
     /// The form that people fill in asks for the same sentence.

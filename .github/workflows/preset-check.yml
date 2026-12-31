@@ -2,13 +2,17 @@ name: preset-check
 
 # Checks a preset shared through the form "Share a preset" and answers on the issue (docs/PRESETS.md 9). The text of
 # an issue is a stranger's: no step puts it into a script or an expression. `check` runs repo code on it with a
-# read-only token; `gate`, `withdraw` and `reply` can write to issues and run no code of the repository.
+# read-only token; `gate` and `reply` can write to issues and run no code of the repository.
 on:
   issues:
-    types: [opened, edited, reopened, unlocked, closed, locked]
-
-# The gate counts runs by this name: the ones of closing and locking check nothing.
-run-name: "preset-check ${{ github.event.action }} #${{ github.event.issue.number }}"
+    types: [opened, edited, reopened, unlocked]
+  # By hand, for someone with write access: the check of an issue, whatever the day's count.
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The number of the issue to check
+        type: number
+        required: true
 
 permissions: {}
 
@@ -16,31 +20,34 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
 
-# A newer text of an issue replaces the run for the one before. An edit of the title alone runs nothing and must not.
+# A check that has started is not cancelled, so a run that is cancelled checked nothing. A newer text of an issue
+# waits for it and replaces one that still waits. An edit of the title alone runs nothing and must not replace one.
 concurrency:
-  group: preset-check-${{ github.event.issue.number }}-${{ github.event.action == 'edited' && !github.event.changes.body && github.run_id || 'text' }}
-  cancel-in-progress: true
+  group: preset-check-${{ github.event.issue.number || inputs.issue }}-${{ github.event.action == 'edited' && !github.event.changes.body && github.run_id || 'text' }}
+  cancel-in-progress: false
 
 jobs:
   # Cheap, and before any checkout: who may have something built.
   gate:
-    # Only issues of the form (its label; its first heading until the label exists), and none already published.
+    # By hand; or issues of the form (its label; its first heading until the label exists), none already published.
     if: >-
-      (contains(github.event.issue.labels.*.name, 'preset') || startsWith(github.event.issue.body, '### Preset'))
+      github.event_name == 'workflow_dispatch'
+      || (contains(github.event.issue.labels.*.name, 'preset') || startsWith(github.event.issue.body, '### Preset'))
       && !contains(github.event.issue.labels.*.name, 'published')
-      && github.event.action != 'closed' && github.event.action != 'locked'
       && (github.event.action != 'edited' || github.event.changes.body)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read
+      # To cancel its own run when the day is used up.
+      actions: write
       issues: write
     outputs:
       go: ${{ steps.limit.outputs.go }}
+      id: ${{ steps.limit.outputs.id }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.issue.number }}
+      NUMBER: ${{ github.event.issue.number || inputs.issue }}
     steps:
       - name: Take the labels of the last check off and count
         id: limit
@@ -55,24 +62,42 @@ jobs:
               case $out in *"HTTP 404"*) ;; *) echo "$out" >&2; exit 1 ;; esac
             fi
           done
-          # The runs of this workflow of the last day that checked something, by who started them.
+          # Started by hand (GitHub lets only who may write do that): no count.
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            id=$(gh api "repos/$GH_REPO/issues/$NUMBER" --jq .id)
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The checks of the last day that ran or run, one login a line. A denied or replaced run is cancelled, so
+          # it is in none of these lists. A list ends at 1,000: each is asked for by its status, and one person's
+          # own by their name, so that nothing else crowds them out.
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          runs=$(gh api -X GET --paginate "repos/$GH_REPO/actions/workflows/preset-check.yml/runs" \
-            -f "created=>=$since" -F per_page=100 \
-            --jq '.workflow_runs[] | select(.conclusion != "skipped")
-              | select((.display_title // "") | test("^preset-check (closed|locked) ") | not) | .actor.login')
-          mine=$(awk -v me="$ACTOR" '$0 == me { n++ } END { print n + 0 }' <<< "$runs")
-          # In all: nobody counts for more than their own limit, so one person cannot use up the day of everyone.
-          all=$(awk 'NF { n[$0]++ } END { for (a in n) s += n[a] > 10 ? 10 : n[a]; print s + 0 }' <<< "$runs")
-          # Their presets that wait, with or without the label.
-          waiting=$(gh api -X GET --paginate "repos/$GH_REPO/issues" -f state=open -f "creator=$AUTHOR" -F per_page=100 \
-            --jq '.[] | select(.pull_request | not) | select(.number < (env.NUMBER | tonumber))
-              | select(any(.labels[]; .name == "published") | not)
-              | select(any(.labels[]; .name == "preset") or ((.body // "") | startswith("### Preset"))) | .number' | wc -l)
+          runs() {
+            local status
+            for status in in_progress success failure; do
+              gh api -X GET --paginate "repos/$GH_REPO/actions/workflows/preset-check.yml/runs" \
+                -f event=issues -f "created=>=$since" -f "status=$status" -F per_page=100 "$@" \
+                --jq '.workflow_runs[].actor.login'
+            done
+          }
           why=
-          if ((mine > 10)); then why="You have had 10 checks in a day, the most one person gets."
-          elif ((all > 60)); then why="Lampkey has checked 60 presets in a day, the most it does."
-          elif ((waiting >= 3)); then why="You have 3 presets waiting already."
+          mine=$(runs -f "actor=$ACTOR" | wc -l)
+          if ((mine > 10)); then
+            why="You have had 10 checks in a day, the most one person gets."
+          else
+            # In all: nobody counts for more than their own limit, so one person cannot use up the day of everyone.
+            all=$(runs | awk 'NF { n[$0]++ } END { for (a in n) s += n[a] > 10 ? 10 : n[a]; print s + 0 }')
+            # Their other presets that wait: an older open one, with or without a label, and a newer one that passed.
+            waiting=$(gh api -X GET --paginate "repos/$GH_REPO/issues" -f state=open -f "creator=$AUTHOR" -F per_page=100 \
+              --jq '.[] | select(.pull_request | not) | select(.number != (env.NUMBER | tonumber))
+                | select(any(.labels[]; .name == "published") | not)
+                | select(any(.labels[]; .name == "preset") or ((.body // "") | startswith("### Preset")))
+                | select(.number < (env.NUMBER | tonumber) or any(.labels[]; .name == "checked" or .name == "approved"))
+                | .number' | wc -l)
+            if ((all > 60)); then why="Lampkey has checked 60 presets in a day, the most it does."
+            elif ((waiting >= 3)); then why="You have 3 presets waiting already."
+            fi
           fi
           if [[ -z $why ]]; then
             echo "go=true" >> "$GITHUB_OUTPUT"
@@ -88,30 +113,10 @@ jobs:
             gh issue comment "$NUMBER" --body "$marker
           $why This one is checked when you edit its text later."
           fi
-
-  # Closing or locking withdraws the preset: the publishing run asks for itself, this only tidies the labels.
-  withdraw:
-    if: >-
-      (github.event.action == 'closed' || github.event.action == 'locked')
-      && contains(github.event.issue.labels.*.name, 'preset')
-      && !contains(github.event.issue.labels.*.name, 'published')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.issue.number }}
-    steps:
-      - name: Take the labels of the check off
-        run: |
-          set -euo pipefail
-          for name in approved checked needs-fix; do
-            if ! out=$(gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/$name" 2>&1); then
-              case $out in *"HTTP 404"*) ;; *) echo "$out" >&2; exit 1 ;; esac
-            fi
-          done
+          # Cancelled, a denied run is not one of the day's checks. The wait lets the cancel arrive; a refused cancel
+          # leaves the run to be counted.
+          gh api -X POST "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/cancel" || exit 0
+          sleep 60
 
   check:
     needs: gate
@@ -120,6 +125,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      issues: read
     outputs:
       id: ${{ steps.files.outputs.artifact-id }}
       url: ${{ steps.files.outputs.artifact-url }}
@@ -132,7 +138,19 @@ jobs:
         with:
           shared-key: xtask
           save-if: false
-      - run: cargo run --locked -p xtask -- share check --event "$GITHUB_EVENT_PATH" --out "$RUNNER_TEMP/out"
+      # The issue of the event; by hand, the issue as it is now.
+      - name: The issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || inputs.issue }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            gh api "repos/$GH_REPO/issues/$NUMBER" > "$RUNNER_TEMP/event.json"
+          else
+            cp "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/event.json"
+          fi
+      - run: cargo run --locked -p xtask -- share check --event "$RUNNER_TEMP/event.json" --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: files
         with:
@@ -141,7 +159,7 @@ jobs:
           if-no-files-found: error
 
   reply:
-    needs: check
+    needs: [gate, check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -150,8 +168,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.issue.number }}
-      ISSUE_ID: ${{ github.event.issue.id }}
+      NUMBER: ${{ github.event.issue.number || inputs.issue }}
+      ISSUE_ID: ${{ github.event.issue.id || needs.gate.outputs.id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
