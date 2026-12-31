@@ -8,8 +8,8 @@ Lampkey is a free Windows app that sets the light of your RGB keyboard, key by k
 
 - Paint keys by hand, or add effects that move by themselves or answer your typing.
 - Stack up to 16 layers into a look, and save as many looks as you like.
-- Start from one of 217 presets, and [share your own](https://github.com/NoxLoveYa/lampkey/blob/main/presets/README.md).
-- See your keys as you set them up: on a Wooting with recent firmware, the labels come from the keyboard's active profile.
+- Start from one of 217 presets, and [share your own](https://github.com/NoxLoveYa/lampkey/blob/main/presets/README.md) (sharing comes with the next version).
+- See your keys as you set them up: on a Wooting with recent firmware, the labels come from the keyboard's active profile (from the next version).
 - Correct the colours when the [housing of your switches](https://github.com/NoxLoveYa/lampkey/blob/main/docs/SWITCHES.md) tints the light.
 - Close the window: Lampkey stays in the system tray and the light stays on. It can start with Windows.
 
