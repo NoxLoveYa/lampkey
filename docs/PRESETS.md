@@ -89,7 +89,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `meta.author` | Optional; when present, `valid_text` (1–64 characters, not blank). |
 | `meta.description` | Optional, ≤ 280 characters, plain text, no markup; line breaks allowed, no other control or text-direction characters. |
 | `meta.tags` | ≤ 8 tags, each `[a-z0-9-]{1,24}`. |
-| `meta.app` | The Lampkey version that wrote the file. An older app shows it in "Needs Lampkey X", so a built-in preset with schema 5 says 1.1.0. |
+| `meta.app` | The Lampkey version that wrote the file. An older app shows it in "Needs Lampkey X", so a built-in preset with schema 5 says 1.1.0, one with schema 6 says 1.3.0. |
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
 | `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
 | `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4` or higher. |
@@ -415,9 +415,9 @@ here it counts, as the app dims and a dimmed board has it below. On a keyboard:
 - An effect taken out of the preset is played on all keys and on its own mask, not on a mask of the user's.
 
 This is stricter than what the built-ins are held to: the brightest channel alone with typing (`no_preset_flashes`), and
-all of these rules only with nobody typing, on three keyboards and 70 seconds of the clock
-(`no_shipped_preset_flashes_with_nobody_typing`). Some of them, mostly ones that react to typing, would be warned of
-(`bass-cut` is one) or refused.
+all of these rules only with nobody typing and from the space bar and H pressed and held, on three keyboards and 70
+seconds of the clock (`no_shipped_preset_flashes_with_nobody_typing_or_from_one_key`). Many that react to typing would
+be warned of (`bass-cut` is one).
 
 The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
 
