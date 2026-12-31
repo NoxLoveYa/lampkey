@@ -1,13 +1,14 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Poke the fire",
   "meta": { "author": "Lampkey", "description": "Every key throws bright sparks out of a low fire.",
-            "tags": ["reactive", "warm"], "app": "0.1.0" },
+            "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "sparks", "speed": 1, "direction": "right",
-                  "colors": ["#ffffff", "#fff0a0", "#ffd23f"] } },
+    { "effect": { "type": "scene", "scene": "sparks", "speed": 0.45, "direction": "up",
+                  "colors": ["#ffe9b0", "#ffc860", "#ff9a30"],
+                  "settings": { "sparks": 12.0, "fall": 130.0, "tail": 250.0 } } },
     { "effect": { "type": "scene", "scene": "fire", "speed": 0.8, "direction": "right",
                   "colors": ["#ff5a00", "#c01800"] }, "brightness": 0.6 },
     { "effect": { "type": "static", "direction": "down",
