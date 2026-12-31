@@ -21,6 +21,9 @@ pub const URL: &str =
 /// A cache younger than this is not asked again.
 pub const CACHE_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Room for any number of seconds. The file is read on the thread of the window.
+const STAMP_LIMIT: usize = 32;
+
 /// What a fetch came to.
 #[derive(Debug)]
 pub enum Fetched {
@@ -95,9 +98,9 @@ fn mark_fetched(cache: &Path) {
 
 /// When the list was last fetched: the noted time, else (a cache from before it was noted) the cache file's.
 fn fetched_at(cache: &Path) -> Option<SystemTime> {
-    let noted = fs::read_to_string(stamp_path(cache))
+    let noted = catalog::read_limited(&stamp_path(cache), STAMP_LIMIT)
         .ok()
-        .and_then(|t| t.trim().parse::<u64>().ok())
+        .and_then(|t| std::str::from_utf8(&t).ok()?.trim().parse::<u64>().ok())
         .map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
     noted.or_else(|| fs::metadata(cache).and_then(|m| m.modified()).ok())
 }
