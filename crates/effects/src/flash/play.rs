@@ -34,7 +34,7 @@ const UNIT_CM2: f32 = 1.905 * 1.905;
 pub struct Scope {
     /// Seconds with nobody typing, from the start of the clock. A stack that says it stands still stops sooner.
     pub idle: u32,
-    /// Seconds with typing, for a stack that answers it.
+    /// Seconds with typing, for a stack that answers it. At 0 nobody types in [`later`](Self::later) either.
     pub typing: u32,
     /// Also this many seconds from each of these later times on the clock (seconds): where layers that run at their
     /// own speeds have drifted apart.
@@ -173,7 +173,7 @@ fn stage(
     if layout.keys.is_empty() {
         return Ok(None);
     }
-    let reads = Compositor::new(layers).needs_input();
+    let reads = scope.typing > 0 && Compositor::new(layers).needs_input();
     let mut runs: Vec<(u64, u32, bool)> = vec![(0, scope.idle, false)];
     if reads {
         runs.push((0, scope.typing, true));
