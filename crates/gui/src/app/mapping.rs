@@ -213,7 +213,7 @@ impl App {
                 name: preset.name.clone(),
                 source: presets::source_layout(&preset, &layout),
                 made_on: made.and_then(|l| {
-                    let known = crate::reference_layout::load(&l.id);
+                    let known = brands::layout(&l.id);
                     known.map(|k| k.model).or_else(|| l.name.clone())
                 }),
                 target: Target {

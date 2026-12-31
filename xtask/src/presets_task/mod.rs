@@ -12,7 +12,6 @@
 pub(crate) mod check;
 pub(crate) mod frame;
 mod index;
-pub(crate) mod layouts;
 
 use std::{io::ErrorKind, path::Path};
 

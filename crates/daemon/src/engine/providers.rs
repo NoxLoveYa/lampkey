@@ -21,7 +21,7 @@ impl Engine {
     fn slot_of(&self, id: &str) -> Result<usize, String> {
         self.slots
             .iter()
-            .position(|s| s.factory.id() == id)
+            .position(|s| s.brand.factory.id() == id)
             .ok_or_else(|| format!("unknown provider {id:?}"))
     }
 
@@ -37,7 +37,7 @@ impl Engine {
     pub(super) fn is_held(&self, provider: &str) -> bool {
         self.slots
             .iter()
-            .any(|s| s.factory.id() == provider && s.held.is_some())
+            .any(|s| s.brand.factory.id() == provider && s.held.is_some())
     }
 
     /// `UnloadProvider`: the boards go back to their own lighting, the library is unloaded (the files can then be
@@ -74,8 +74,8 @@ impl Engine {
         }
         self.slots[slot].held = None;
         self.unload_slot(slot);
-        let factory = self.slots[slot].factory;
-        let reply = match load_provider(factory, self.installs.as_ref()) {
+        let factory = self.slots[slot].brand.factory;
+        let reply = match load_provider(factory, self.installs.as_ref(), self.hid) {
             Ok(provider) => {
                 self.slots[slot].state = SlotState::Loaded(provider);
                 // Lists the boards, drops the placeholders, and sends what `reconcile` renders next.
@@ -99,11 +99,11 @@ impl Engine {
             self.slots[slot].held = None;
             log::info!(
                 "{}: the window that was updating it closed",
-                self.slots[slot].factory.id()
+                self.slots[slot].brand.factory.id()
             );
             self.refresh_slot(slot, 0);
             self.bus.push(Event::ProviderChanged {
-                provider: self.slots[slot].factory.id().to_owned(),
+                provider: self.slots[slot].brand.factory.id().to_owned(),
             });
         }
     }
@@ -120,7 +120,7 @@ impl Engine {
             self.sync_placeholders(slot, Some(DeviceStatus::SdkMissing));
             return false;
         };
-        let id = self.slots[slot].factory.id();
+        let id = self.slots[slot].brand.factory.id();
         // Dropping releases the SDK (the provider's `Drop`) and unmaps the library, before anything answers: the
         // caller may delete its files next.
         drop(provider);
@@ -140,6 +140,7 @@ impl Engine {
                 i += 1;
             }
         }
+        self.sync_refused(id, Vec::new());
         self.sync_placeholders(slot, Some(DeviceStatus::SdkMissing));
         true
     }

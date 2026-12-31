@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Instant};
 
 use led_core::{
-    DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
+    Brand, DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
     devices_file::{DeviceKey, DevicesFile},
     provider::LayoutChoice,
@@ -100,6 +100,11 @@ impl Device {
     /// Listed by its SDK and plugged in.
     pub fn connected(&self) -> bool {
         self.live.is_some() && self.status != DeviceStatus::Disconnected
+    }
+
+    /// There, and never written.
+    pub fn refused(&self) -> bool {
+        matches!(self.status, DeviceStatus::Refused(_))
     }
 }
 
@@ -273,43 +278,42 @@ pub fn show_again(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), S
     }
 }
 
-/// The layout in use for `info`: the remembered choice when the provider still has it, else the detected one.
+/// The layout in use for `info`: the remembered choice when the brand still has it, else the detected one.
 fn resolve_layout(
-    provider: &dyn Provider,
+    brand: &Brand,
     info: &DeviceInfo,
     remembered: Option<&str>,
 ) -> Result<(Layout, LayoutStatus), String> {
     if let Some(id) = remembered {
-        match provider.layout(id) {
+        match brand.layout(id) {
             Some(layout) => return Ok((layout, LayoutStatus::UserOverride)),
-            None => log::warn!(
-                "remembered layout {id} is unknown to the provider; using the detected one"
-            ),
+            None => {
+                log::warn!("remembered layout {id} is unknown to the brand; using the detected one")
+            }
         }
     }
-    provider
+    brand
         .layout(&info.layout)
         .map(|layout| (layout, info.layout_status))
         .ok_or_else(|| format!("layout {} is missing", info.layout))
 }
 
 pub fn key_of(info: &DeviceInfo) -> DeviceKey {
-    DeviceKey::new(info.usb.1, info.serial.as_deref(), info.index)
+    DeviceKey::new(info.usb, info.serial.as_deref(), info.index)
 }
 
 /// Adds or updates the device `info` describes. A known device keeps its frame, remapped when the layout changed.
 fn upsert(
     devices: &mut Vec<Device>,
     slot: usize,
-    factory: &'static str,
-    provider: &dyn Provider,
+    brand: &Brand,
     info: DeviceInfo,
     remembered: &DevicesFile,
 ) {
     let key = key_of(&info);
     let switch = remembered.switch_of(&key);
     let remembered = remembered.find(&key).map(|r| r.layout_id.as_str());
-    let resolved = resolve_layout(provider, &info, remembered);
+    let resolved = resolve_layout(brand, &info, remembered);
     let existing = devices.iter().position(|d| d.id == info.id);
     let old = existing.and_then(|i| devices[i].live.take());
 
@@ -319,7 +323,7 @@ fn upsert(
             log::error!("{}: {message}", info.id);
             let dev = Device {
                 id: info.id.clone(),
-                provider: factory,
+                provider: brand.factory.id(),
                 name: info.name.clone(),
                 usb: info.usb,
                 status: DeviceStatus::Error(message),
@@ -356,7 +360,7 @@ fn upsert(
     let live = Live {
         slot,
         key,
-        choices: provider.layout_choices(&info.id),
+        choices: brand.layout_choices(&info.layout),
         correction: Correction::new(switch.as_deref(), &layout),
         switch,
         layout,
@@ -381,7 +385,7 @@ fn upsert(
         }
         None => devices.push(Device {
             id: live.info.id.clone(),
-            provider: factory,
+            provider: brand.factory.id(),
             name: live.info.name.clone(),
             usb: live.info.usb,
             status,
@@ -400,7 +404,7 @@ fn upsert(
 pub fn sync_provider(
     devices: &mut Vec<Device>,
     slot: usize,
-    factory: &'static str,
+    brand: &Brand,
     provider: &mut dyn Provider,
     remembered: &DevicesFile,
 ) -> Result<(), String> {
@@ -410,8 +414,16 @@ pub fn sync_provider(
         Err(e) => return Err(format!("cannot list devices: {e}")),
     };
     let listed: Vec<DeviceId> = list.iter().map(|i| i.id.clone()).collect();
-    for info in list {
-        upsert(devices, slot, factory, provider, info, remembered);
+    for mut info in list {
+        // A layout no file has: the plain grid of the board's matrix, as for a model that is not known.
+        if brand.layout(&info.layout).is_none()
+            && let Some((rows, cols)) = provider.matrix(&info.id)
+        {
+            log::debug!("{}: no layout {}, a plain grid", info.id, info.layout);
+            info.layout = Layout::generic_grid(rows, cols).id;
+            info.layout_status = LayoutStatus::Unknown;
+        }
+        upsert(devices, slot, brand, info, remembered);
     }
     for dev in devices.iter_mut() {
         let Some(live) = &mut dev.live else { continue };

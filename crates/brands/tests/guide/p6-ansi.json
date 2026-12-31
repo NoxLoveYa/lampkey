@@ -1,0 +1,16 @@
+{
+  "id": "acme/p6-ansi",
+  "name": "Acme P6 (ANSI)",
+  "model": "Acme P6",
+  "variant": "ANSI",
+  "verified": false,
+  "keys": [
+    { "id": "KeyQ", "label": "Q", "rect": [0, 0, 1, 1], "matrix": [0, 0] },
+    { "id": "KeyW", "label": "W", "rect": [1, 0, 1, 1], "matrix": [0, 1] },
+    { "id": "KeyE", "label": "E", "rect": [2, 0, 1, 1], "matrix": [0, 2] },
+    { "id": "KeyA", "label": "A", "rect": [0, 1, 1, 1], "matrix": [1, 0] },
+    { "id": "KeyS", "label": "S", "rect": [1, 1, 1, 1], "matrix": [1, 1] },
+    { "id": "KeyD", "label": "D", "rect": [2, 1, 1, 1], "matrix": [1, 2] }
+  ],
+  "size": [3, 2]
+}

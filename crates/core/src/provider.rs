@@ -5,8 +5,10 @@ use std::{io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    brand::KnownOddity,
     color::Rgb,
     fn_layer::FnInterface,
+    hid::HidBus,
     input::KeyInterface,
     layout::{Layout, LayoutVariant},
 };
@@ -84,10 +86,21 @@ pub struct DeviceInfo {
     /// Position among this provider's boards of the same model: the fallback storage key without a serial. Another
     /// model joining does not move it; a second board of the same model may swap places with the first on replug.
     pub index: u32,
-    /// Id of the layout the provider detected; resolve it with [`Provider::layout`].
+    /// Id of the layout the provider detected: a file of its brand or a `generic-RxC` grid ([`crate::Brand::layout`]).
     pub layout: String,
     pub layout_status: LayoutStatus,
     pub caps: Capabilities,
+}
+
+/// A board that is there and is left alone: nothing is ever written to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedBoard {
+    pub id: DeviceId,
+    pub name: String,
+    /// `(vendor id, product id)`, as [`DeviceInfo::usb`].
+    pub usb: (u16, u16),
+    /// What Lampkey does not know of it, to be ended with ", so it leaves it alone."
+    pub why: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -113,11 +126,27 @@ pub enum ProviderError {
 pub trait ProviderFactory: Sync {
     /// Catalog id, e.g. `wooting-rgb`.
     fn id(&self) -> &'static str;
-    /// USB ids of the boards this provider drives. The daemon starts the provider when one is plugged in.
-    /// Later the catalog supplies these; until then every factory lists its own.
-    fn usb_matches(&self) -> &'static [UsbMatch] {
+    /// The brand as a person says it, e.g. `Wooting`: what the model names of its layout files begin with.
+    fn name(&self) -> &'static str;
+    /// The brand's own program, by its name, where the profiles its keyboards keep are set: the window names it with
+    /// what a profile has saved. `None`: it says "on the keyboard" and "the keyboard's own software".
+    fn software(&self) -> Option<&'static str> {
+        None
+    }
+    /// `(rows, columns)` of the light matrix of a model, by the name its layout files give; `None` when not known.
+    /// The contract test of `crates/brands` and `cargo xtask layouts` check the cells of the files against it, and the
+    /// test fails for a model with a file and no answer here. A brand without a vendor library answers as its
+    /// [`crate::Model::matrix`] does.
+    fn matrix_size(&self, _model: &str) -> Option<(u8, u8)> {
+        None
+    }
+    /// What `cargo xtask layouts` finds odd in this brand's files and is right as it is.
+    fn known_oddities(&self) -> &'static [KnownOddity] {
         &[]
     }
+    /// USB ids of the boards this provider drives. The daemon starts the provider when one is plugged in.
+    /// Later the catalog supplies these; until then every factory lists its own.
+    fn usb_matches(&self) -> &'static [UsbMatch];
     /// The interface of these boards ([`Self::usb_matches`]) that reports the keys down, if they have one.
     fn key_interface(&self) -> Option<KeyInterface> {
         None
@@ -137,8 +166,16 @@ pub trait ProviderFactory: Sync {
     fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
         (vid, pid)
     }
-    /// Loads the vendor library at an absolute path, after checking the file against `lib.sha256`.
-    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError>;
+    /// Starts the provider: the daemon asks when a board of [`Self::usb_matches`] is plugged in, and after the app
+    /// installed or removed a library. `lib` is [`Self::library_override`], else what `installed.json` lists, else
+    /// `None`. A brand with a vendor library checks the file against `lib.sha256` before it loads it, and answers
+    /// `None` with [`ProviderError::NotInstalled`], which has the app offer the install. A brand without one ignores
+    /// `lib`, has no catalog entry, and reaches its boards through `hid` (usually as a [`crate::HidProvider`]).
+    fn load(
+        &self,
+        lib: Option<&LibraryRef>,
+        hid: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError>;
 }
 
 /// An installed vendor library and the SHA-256 it must have. The daemon takes both from `installed.json`, so the
@@ -156,11 +193,16 @@ pub trait Provider: Send {
     /// Enumerates devices with their detected layout (never `LayoutStatus::UserOverride`).
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError>;
 
-    /// The layout with this id, including `generic-RxC` ids for unknown models.
-    fn layout(&self, id: &str) -> Option<Layout>;
+    /// The boards that are there and are left alone, as of the last [`Self::devices`]; none of them is listed there.
+    fn refused(&self) -> Vec<RefusedBoard> {
+        Vec::new()
+    }
 
-    /// Layouts the user can pick for a device, for the manual override list and the layout check.
-    fn layout_choices(&self, dev: &DeviceId) -> Vec<LayoutChoice>;
+    /// `(rows, columns)` of the light matrix of a listed board: the plain grid it gets when no layout file has the id
+    /// its [`DeviceInfo`] names. `None`: such a board cannot be shown.
+    fn matrix(&self, _dev: &DeviceId) -> Option<(u8, u8)> {
+        None
+    }
 
     /// Writes one frame (one color per key of `layout`). `Err(Disconnected)` on unplug.
     fn write_frame(
@@ -182,8 +224,9 @@ pub trait Provider: Send {
         self.write_frame(dev, layout, frame)
     }
 
-    /// Forgets what the boards were last sent, so the next write goes out although it is the same: after a system
-    /// sleep a board may have lost its light without saying so. A provider that skips nothing has nothing to do.
+    /// Called when the PC woke from a system sleep, and only then: a board may have lost its light without saying so.
+    /// Forgets what the boards were last sent, so the next write goes out although it is the same. A provider that
+    /// skips nothing has nothing to do.
     fn forget_sent(&mut self) {}
 
     /// Call after a hotplug event; `devices()` then reflects the new state.
@@ -217,13 +260,6 @@ mod tests {
     impl Provider for Mock {
         fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError> {
             Ok(vec![])
-        }
-        fn layout(&self, id: &str) -> Option<Layout> {
-            let (r, c) = Layout::parse_generic_id(id)?;
-            Some(Layout::generic_grid(r, c))
-        }
-        fn layout_choices(&self, _: &DeviceId) -> Vec<LayoutChoice> {
-            vec![]
         }
         fn write_frame(
             &mut self,
@@ -259,7 +295,7 @@ mod tests {
             written: vec![],
             unplugged: false,
         });
-        let layout = p.layout("generic-2x2").unwrap();
+        let layout = Layout::generic_grid(2, 2);
         let dev = DeviceId("mock:0".into());
         let mut frame = crate::Frame::for_layout(&layout, Rgb::BLACK);
         frame.set(&layout, KeyId::Grid(1), Rgb::WHITE);
@@ -280,7 +316,6 @@ mod tests {
                 got: 3
             })
         ));
-        assert!(p.layout("wooting-80he-iso").is_none());
     }
 
     #[test]

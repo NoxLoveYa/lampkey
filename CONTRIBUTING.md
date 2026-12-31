@@ -1,68 +1,23 @@
-# Adding a keyboard brand
+# Contributing to Lampkey
 
-Lampkey works with Wooting keyboards only. This page is for developers who want to add another brand. You are welcome to open an issue before you write code: say which keyboard, which SDK or protocol you have in mind, and whether you own the board.
+## Report a bug or propose something
 
-## How much work it is
+Open an [issue](https://github.com/NoxLoveYa/lampkey/issues). For a bug, say your Lampkey version, your keyboard, what you did, what you expected and what happened. The logs are `daemon.log` and `gui.log` in `%LOCALAPPDATA%\lampkey\logs` (`led-setter` in place of `lampkey` on an old install). Issues are public: do not post serial numbers.
 
-You write one crate (a provider and its layouts), add it to the app and list the vendor SDK in the catalog. [`crates/provider-wooting`](crates/provider-wooting/README.md) is the model to copy: about 1,200 lines of Rust without its tests, plus the layout files.
+For anything larger than a small fix, open an issue before you write code.
 
-It is harder than that in two places.
+To help with a keyboard Lampkey does not support, without writing code, use the [Test my keyboard](https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml) form. To share a preset, see [presets/README.md](presets/README.md). For switch colour data, see [switches/README.md](switches/README.md).
 
-**The keyboard needs a vendor DLL.** The daemon loads a provider only when it has a library file: the one `library_override()` names, or the one the app installed from the catalog. The app installs one file, taken from a zip download (`"kind": "download"`). A library that comes with the vendor's own software (`"kind": "system"` in the architecture notes) is not built yet, and a keyboard driven directly over HID, with no DLL, was not planned for. Open an issue first in both cases.
+## Build and run
 
-**Some code outside the provider still assumes Wooting:**
+You need Windows, and Rust 1.95 or newer.
 
-- [`crates/gui/src/reference_layout.rs`](crates/gui/src/reference_layout.rs) and [`xtask/src/presets_task/layouts.rs`](xtask/src/presets_task/layouts.rs) load layouts from `provider_wooting` (and generic grids) only. The app uses the first to draw presets and key mappings, and the second checks presets. Neither knows your layouts until you change them.
-- [`xtask/src/site_task.rs`](xtask/src/site_task.rs), [`xtask/src/fx_lab_task.rs`](xtask/src/fx_lab_task.rs) and [`index-bot.yml`](.github/workflows/index-bot.yml) point at `crates/provider-wooting/layouts`.
-- [`crates/gui/src/app/presets/card.rs`](crates/gui/src/app/presets/card.rs) removes "Wooting " from model names.
-- The licence text in [`crates/gui/ui/settings/state.slint`](crates/gui/ui/settings/state.slint) names the Wooting SDK. Add yours.
+```
+cargo run -p lampkey
+cargo build --release -p lampkey
+```
 
-Every key also needs a name from `KeyId` in [`crates/core/src/key.rs`](crates/core/src/key.rs). A key that is not there has to be added to `core`.
-
-## What a provider does
-
-The two traits are in [`crates/core/src/provider.rs`](crates/core/src/provider.rs). Read their comments; where [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#6-providers) shows other signatures, the code is right.
-
-`ProviderFactory` describes your provider before anything is loaded:
-
-- `id`: the same id as in the catalog.
-- `usb_matches`: the USB ids of your boards. The daemon starts the provider when one is plugged in. Keep them equal to the catalog's `match`.
-- `load`: check the file's SHA-256, then load the library.
-- Optional: `library_override` (a local DLL while you develop), `base_usb` (one board with several product ids), `key_interface` (a HID interface of the vendor that reports the keys down), `fn_interface` (one that can be asked what the `Fn` layer holds; it must only read).
-
-`Provider` drives the boards: `devices`, `layout`, `layout_choices`, `write_frame`, `write_still`, `rescan`, `restore` and `release`.
-
-- A frame has one colour per key, in the order of the layout's `keys`.
-- Return `ProviderError::Disconnected` when a board is unplugged.
-- `restore` and `release` give the lighting back to the keyboard. The daemon unloads a provider by dropping it, so release in `Drop` too.
-- For a model you do not know, offer a generic grid (`Layout::generic_grid`).
-
-## Files
-
-Add `crates/provider-<brand>/` with `Cargo.toml`, `src/`, `layouts/`, `examples/hw.rs` and a `README.md` that says what you confirmed on hardware.
-
-Then touch:
-
-- [`Cargo.toml`](Cargo.toml) (`[workspace.dependencies]`) and [`app/Cargo.toml`](app/Cargo.toml).
-- [`app/src/main.rs`](app/src/main.rs): add your `factory()` to `FACTORIES`.
-- [`catalog/catalog.json`](catalog/catalog.json): the format is in [catalog/README.md](catalog/README.md). The file is signed with the owner's key, so the test `the_embedded_catalog_parses_and_is_signed_by_the_compiled_in_key` fails on your pull request. That is expected; say so in the pull request.
-- `THIRD-PARTY.md` if you add dependencies: run `scripts/third-party.ps1` (needs `cargo install cargo-about --locked --version 0.9.3 --features cli`).
-
-## Layouts
-
-One JSON file per model and variant (ANSI, ISO, JIS, split space bar), for example [`60he-ansi.json`](crates/provider-wooting/layouts/wooting/60he-ansi.json). Each key has an `id`, a `label`, a `rect` in key units and the `matrix` cell (row, column) that lights it. The layout's `id` looks like `<brand>/<model>-<variant>`, in lower case letters, digits and hyphens. Leave `verified` at `false` until someone has run the layout check on the real board.
-
-[`src/models.rs`](crates/provider-wooting/src/models.rs) lists the files built into the crate, and its tests check them. [`layouts/generate.py`](crates/provider-wooting/layouts/generate.py) made the Wooting files; it only knows Wooting, so write yours by hand or with your own script.
-
-Run `cargo xtask layouts` to check your files and see them. It lists what is wrong (two keys on one cell, a key outside the board) and what looks odd (a gap, a model unlike its sibling), and draws every layout into `target/layouts.html`. Give it a file or a folder to look at that alone. CI runs it too. Add the matrix size of your models in [`brands.rs`](xtask/src/layouts_task/brands.rs), and there also the reason for an oddity that is right as it is.
-
-## Try it
-
-You need Windows and Rust 1.95 or newer.
-
-With the keyboard, write a small `examples/hw.rs` like [Wooting's](crates/provider-wooting/examples/hw.rs) and run `cargo run -p provider-<brand> --example hw`. For the whole app, quit any running Lampkey, then `cargo run -p lampkey`.
-
-Without the keyboard, you can test everything that does not call the SDK: the model table, the layouts, the frame-to-buffer code. The Wooting tests do this. The daemon has its own fake provider for its tests ([`fake.rs`](crates/daemon/src/engine/fake.rs)).
+Quit a running Lampkey first (tray icon, Quit): only one runs at a time. The design and the code layout are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Checks
 
@@ -77,7 +32,24 @@ cargo build --release --locked -p lampkey
 ./scripts/third-party.ps1 -Check
 ```
 
-It also checks the size of the program and builds the installer. A Linux job runs `cargo check` on the workspace, without the installer's window, so your crate has to compile there too, plus some tests and the preset and switch checks. Commit the updated `Cargo.lock`.
+The last one needs `cargo install cargo-about --locked --version 0.9.3 --features cli`. After a change to the dependencies, run it without `-Check` and commit `THIRD-PARTY.md`. CI also fails a program over 25 MB, and builds the installer.
+
+A Linux job checks that the code still compiles there, without the installer's window, runs the tests of the portable crates, and checks the presets, switches and layouts (`cargo xtask presets check`, `cargo xtask switches check`, `cargo xtask layouts`).
+
+## Pull requests
+
+- One change per pull request.
+- Commit `Cargo.lock` when it changes.
+- Leave `presets/index.json` and `switches/index.json` out: CI writes them after the merge.
+
+## Add a keyboard brand
+
+A brand is one crate and its layout files, `crates/provider-<brand>`, and a few lines that register it. There are two kinds:
+
+- **Over HID, with no DLL.** You write the reports. Lampkey opens the board, keeps the time limits and the safety rules, and gives the board its own light back.
+- **With a vendor DLL.** You call the vendor's library. The app downloads it for the user, from an entry in the catalog.
+
+[docs/ADDING-A-BRAND.md](docs/ADDING-A-BRAND.md) has both, with a full sample. A brand must have been tried on a real board to be merged.
 
 ## Licence
 

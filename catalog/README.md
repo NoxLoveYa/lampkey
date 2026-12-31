@@ -10,11 +10,21 @@ The app embeds a copy at build time (trusted without a signature) and refreshes 
 
 1. Edit `catalog.json`. Keep `"schema": 1`. Every `url` is `https://`; every artifact needs `size`, `sha256` (archive) and
    `entry_sha256` (the one file that is unpacked).
-2. Open a PR. After it merges to `main`, the `catalog` workflow downloads every artifact, runs it through the app's own
-   install checks, bumps `serial`, signs and commits `catalog.json.minisig`. Nobody signs by hand.
+2. Open a PR. Its tests pass without a signature. After it merges to `main`, the `catalog` workflow downloads every
+   artifact, runs it through the app's own install checks, bumps `serial`, signs and commits `catalog.json.minisig`.
+   Nobody signs by hand.
 3. Check a committed pair: `cargo xtask catalog-verify`.
 
 A catalog with a `serial` below the one an install has seen is rejected, so `serial` only goes up (`--bump` does this).
+
+### Until it is signed
+
+From the merge until the owner has approved the signing, `main` holds a catalog that its `.minisig` does not sign:
+
+- Apps in use refuse what they fetch and keep their cached or built-in list.
+- A build of `main` embeds the new list, which needs no signature. A cached list with the same `serial` still wins over
+  it: set `LAMPKEY_SDK_DIR` to an empty folder to try the new one.
+- `ci` passes and warns. `release` fails before it builds: no release until the catalog is signed.
 
 ## The signing key
 

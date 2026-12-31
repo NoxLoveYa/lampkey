@@ -5,7 +5,7 @@ use std::{collections::HashMap, rc::Rc};
 use led_core::{
     EffectSpec, KeyId, Layer, Layout, Rgb,
     preset::{LayoutRef, Meta, Preset},
-    preset_index::IndexEntry,
+    preset_index::{IndexEntry, REFERENCE_LAYOUT},
 };
 
 use super::{
@@ -24,7 +24,7 @@ use crate::{
     look::OnKeyboard,
     online::{Failure, entries},
     presets::{self, Entry, Fetch, Source},
-    reference_layout, roles,
+    roles,
 };
 
 /// The name of a preset for [`crate::app::App::use_preset`]: a built-in one by its bare id, as the strip of Lighting
@@ -126,8 +126,7 @@ pub(super) fn getting_text(percent: u8) -> String {
 
 /// "60HE+": the model without its maker, as a person says it.
 pub(crate) fn board_name(layout: &Layout) -> &str {
-    let model = layout.model.as_str();
-    model.strip_prefix("Wooting ").unwrap_or(model)
+    brands::short_model(&layout.model)
 }
 
 /// What is worked out once per preset and keyboard.
@@ -216,7 +215,7 @@ impl Shelf {
         if let Some(board) = self.boards.get(id) {
             return board.clone();
         }
-        let board = reference_layout::load(id).map(Rc::new);
+        let board = brands::layout(id).map(Rc::new);
         self.boards.insert(id.to_owned(), board.clone());
         board
     }
@@ -260,7 +259,7 @@ impl Shelf {
     fn frame(&mut self, index: &IndexEntry, layout: Option<&Layout>) -> Vec<Layer> {
         let colors = index.frame_colors();
         let id = index.layout.as_deref();
-        let id = id.unwrap_or(reference_layout::REFERENCE).to_owned();
+        let id = id.unwrap_or(REFERENCE_LAYOUT).to_owned();
         let board = self.board(&id);
         let Some(board) = board.filter(|b| b.keys.len() == colors.len()) else {
             return Vec::new();
@@ -545,7 +544,7 @@ mod tests {
 
     #[test]
     fn a_split_space_bar_is_no_missing_key() {
-        let split = reference_layout::load("wooting/60he-v2-ansi-split").unwrap();
+        let split = brands::layout("wooting/60he-v2-ansi-split").unwrap();
         let space = painted(&[KeyId::Space]);
         assert_eq!(Shelf::default().homeless(&space, Some(&split)), 0);
     }

@@ -87,6 +87,8 @@ pub enum Trouble {
     },
     /// The keyboard failed, in the daemon's words.
     Device(String),
+    /// Lampkey does not know the keyboard's model or firmware, and never writes it: the whole sentence.
+    Refused(String),
     /// The light is switched off, here or in the tray. Told last: with any other trouble there is none to switch on.
     LightOff,
 }
@@ -619,6 +621,9 @@ impl App {
                 offered: crate::devices::install_offer(d).is_some(),
             }),
             Some((_, DeviceStatus::Error(why))) => Some(Trouble::Device(why.clone())),
+            Some((_, DeviceStatus::Refused(why))) => {
+                Some(Trouble::Refused(DeviceStatus::refusal(why)))
+            }
             Some(_) => s.light_off.then_some(Trouble::LightOff),
         };
         Head {

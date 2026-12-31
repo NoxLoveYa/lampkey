@@ -3,19 +3,16 @@
 
 use std::fmt::Write as _;
 
-use led_core::preset::Preset;
+use led_core::{preset::Preset, preset_index::REFERENCE_LAYOUT};
 
-use crate::presets_task::{
-    frame,
-    layouts::{self, REFERENCE_LAYOUT},
-};
+use crate::presets_task::frame;
 
 pub fn svg(preset: &Preset) -> Result<String, String> {
     let id = preset
         .layout
         .as_ref()
         .map_or(REFERENCE_LAYOUT, |l| l.id.as_str());
-    let layout = layouts::load(id).ok_or("unknown layout")?;
+    let layout = brands::layout(id).ok_or("unknown layout")?;
     let [w, h] = layout.size;
     let (w, h) = (w + 0.5, h + 0.5);
     let mut out = format!(

@@ -165,7 +165,7 @@ impl App {
             ui.set_lock_light(settings.lock_light);
             ui.set_profile_light(settings.profile_light);
             ui.set_lock_colour(to_color(settings.lock_color));
-            ui.set_keys_need(brand::KEYS_NEED.into());
+            ui.set_keys_need(brand::keys_need(brands::BRANDS).into());
             ui.set_updates(settings.check_sdk_updates);
             ui.set_shared(shared);
             ui.set_log(LOG_NAMES[log as usize].into());

@@ -4,7 +4,8 @@
 //! Nothing is sent but to a listed board (`VendorHid::boards`) that is the only one of its model plugged in, on the one
 //! collection with the shape expected. One thread asks for the whole process, so one question is on the wire at a time;
 //! every wait has a deadline, and a question whose `Pending` was dropped is sent no more. The interface is opened for
-//! one exchange, shared, so the vendor's own programs keep working, and then closed.
+//! one exchange, shared, so the vendor's own programs keep working, and then closed. One that this process has open for
+//! light (`crate::hid`) is not asked.
 
 use std::{
     io,
@@ -13,6 +14,8 @@ use std::{
 };
 
 use led_core::{HidPort, VendorHid};
+
+use crate::hid::claim::{Use, claim};
 
 mod queue;
 #[cfg(windows)]
@@ -78,6 +81,8 @@ pub fn exchange<B: Bus, T>(
 ) -> io::Result<T> {
     go_on(called_off)?;
     let collection = only_one(bus, hid, board)?;
+    // Not while it is open for light. Held until the wire is closed.
+    let _claim = claim(&collection.path, Use::Question)?;
     let wire = bus.open(&collection)?;
     let mut session = Session {
         until: wire.now() + EXCHANGE,

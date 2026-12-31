@@ -28,9 +28,17 @@ pub enum DeviceStatus {
     /// Unplugged; writes stopped. The daemon sends the frame again on replug.
     Disconnected,
     Error(String),
+    /// A board without a vendor library whose model or firmware is not known: it is never written. With what is not
+    /// known ([`crate::RefusedBoard::why`]).
+    Refused(String),
 }
 
 impl DeviceStatus {
+    /// What is said of a board that is [`DeviceStatus::Refused`].
+    pub fn refusal(why: &str) -> String {
+        format!("{why}, so it leaves it alone.")
+    }
+
     /// Status of a healthy device from its layout status.
     pub fn from_layout(status: LayoutStatus) -> Self {
         match status {

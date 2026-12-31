@@ -80,7 +80,7 @@ fn report(
     scale: f32,
 ) {
     let c = Ctx::new();
-    let layout = provider_wooting::models::load_layout("wooting/60he-plus-ansi").unwrap();
+    let layout = brands::layout("wooting/60he-plus-ansi").unwrap();
     {
         let mut fake = c.fake.borrow_mut();
         fake.layout = layout.clone();

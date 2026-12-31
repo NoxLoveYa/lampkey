@@ -343,7 +343,7 @@ pub(crate) fn source_layout(preset: &Preset, target: &Layout) -> Layout {
     let id = preset.layout.as_ref().map(|l| l.id.as_str());
     match id {
         Some(id) if id == target.id => target.clone(),
-        Some(id) => crate::reference_layout::load(id).unwrap_or_else(|| keyless(target)),
+        Some(id) => brands::layout(id).unwrap_or_else(|| keyless(target)),
         None => keyless(target),
     }
 }
@@ -502,7 +502,7 @@ mod tests {
     }
 
     fn layout_of(id: &str) -> Layout {
-        crate::reference_layout::load(id).unwrap_or_else(|| panic!("no layout {id}"))
+        brands::layout(id).unwrap_or_else(|| panic!("no layout {id}"))
     }
 
     #[test]

@@ -121,7 +121,12 @@ pub fn sign(flags: &[&str]) -> Res<()> {
 pub fn verify() -> Res<()> {
     let json = fs::read_to_string(catalog_file())?;
     let sig = fs::read_to_string(signature_file())?;
-    catalog::verify_signature(catalog::PUBLIC_KEY, json.as_bytes(), &sig)?;
+    catalog::verify_signature(catalog::PUBLIC_KEY, json.as_bytes(), &sig).map_err(|e| {
+        format!(
+            "catalog/catalog.json.minisig does not sign catalog/catalog.json as it is ({e}). The `catalog` workflow \
+             signs it after a change on main: catalog/README.md."
+        )
+    })?;
     let catalog = catalog::Catalog::parse(&json)?;
     println!("catalog serial {} verifies", catalog.serial);
     Ok(())

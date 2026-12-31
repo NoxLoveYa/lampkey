@@ -205,7 +205,7 @@ mod tests {
     use super::{super::state::Target, *};
 
     fn board(id: &str) -> Layout {
-        crate::reference_layout::load(id).unwrap()
+        brands::layout(id).unwrap()
     }
 
     fn fit() -> Fit {

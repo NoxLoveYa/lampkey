@@ -1,4 +1,4 @@
-﻿//! `Provider` for Wooting boards on top of the loaded SDK.
+//! `Provider` for Wooting boards on top of the loaded SDK.
 
 use std::{
     collections::HashMap,
@@ -8,9 +8,10 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, DeviceInfo, FnInterface, KeyInterface, Layout, LayoutStatus, Provider, ProviderError,
+    DeviceId, DeviceInfo, FnInterface, HidBus, KeyInterface, KnownOddity, Layout, LayoutStatus,
+    Provider, ProviderError,
     color::Rgb,
-    provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
+    provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 
 use crate::{
@@ -72,6 +73,25 @@ impl ProviderFactory for WootingFactory {
         "wooting-rgb"
     }
 
+    fn name(&self) -> &'static str {
+        "Wooting"
+    }
+
+    fn software(&self) -> Option<&'static str> {
+        Some("Wootility")
+    }
+
+    fn matrix_size(&self, model: &str) -> Option<(u8, u8)> {
+        models::all()
+            .iter()
+            .find(|m| m.name == model)
+            .map(|m| (m.max_rows, m.max_cols))
+    }
+
+    fn known_oddities(&self) -> &'static [KnownOddity] {
+        models::KNOWN_ODDITIES
+    }
+
     fn usb_matches(&self) -> &'static [UsbMatch] {
         USB_MATCHES
     }
@@ -92,7 +112,12 @@ impl ProviderFactory for WootingFactory {
         models::by_pid(pid).map_or((vid, pid), |m| (vendor_id(m.pid), m.pid))
     }
 
-    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(
+        &self,
+        lib: Option<&LibraryRef>,
+        _: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError> {
+        let lib = lib.ok_or(ProviderError::NotInstalled)?;
         Ok(Box::new(WootingProvider::load(&lib.path, &lib.sha256)?))
     }
 }
@@ -272,41 +297,6 @@ impl Provider for WootingProvider {
         Ok(self.devices.iter().map(Device::info).collect())
     }
 
-    fn layout(&self, id: &str) -> Option<Layout> {
-        match Layout::parse_generic_id(id) {
-            Some((rows, cols)) => Some(Layout::generic_grid(rows, cols)),
-            None => models::load_layout(id),
-        }
-    }
-
-    fn layout_choices(&self, dev: &DeviceId) -> Vec<LayoutChoice> {
-        let Ok(dev) = self.device(dev) else {
-            return Vec::new();
-        };
-        let Some(model) = dev.model else {
-            let grid = Layout::generic_grid(dev.max_rows, dev.max_cols);
-            return vec![LayoutChoice {
-                id: grid.id,
-                name: grid.name,
-                variant: grid.variant,
-                verified: grid.verified,
-            }];
-        };
-        model
-            .variants
-            .iter()
-            .map(|&variant| {
-                let id = models::layout_id(model, variant);
-                LayoutChoice {
-                    verified: models::load_layout(&id).is_some_and(|l| l.verified),
-                    name: format!("{} {}", model.name, variant.label()),
-                    id,
-                    variant,
-                }
-            })
-            .collect()
-    }
-
     fn write_frame(
         &mut self,
         dev: &DeviceId,
@@ -431,21 +421,19 @@ mod tests {
     }
 
     #[test]
-    fn the_embedded_catalog_matches_the_same_usb_ids_as_the_factory() {
-        let entry = catalog::embedded()
-            .provider(factory().id())
-            .expect("the catalog lists this provider");
-        assert_eq!(entry.usb_matches(), factory().usb_matches());
-    }
-
-    #[test]
     fn missing_dll_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
-        let err = factory().load(&LibraryRef {
+        let missing = LibraryRef {
             path: dir.path().join("wooting-rgb-sdk64.dll"),
             sha256: "0".repeat(64),
-        });
+        };
+        let err = factory().load(Some(&missing), platform::hid::bus());
         assert!(matches!(err, Err(ProviderError::NotInstalled)));
+        // Nothing in `installed.json` at all: the same answer, which is what has the app offer the install.
+        assert!(matches!(
+            factory().load(None, platform::hid::bus()),
+            Err(ProviderError::NotInstalled)
+        ));
     }
 
     #[test]
@@ -454,10 +442,11 @@ mod tests {
         let file = dir.path().join("wooting-rgb-sdk64.dll");
         std::fs::write(&file, b"not the sdk").unwrap();
         // The install entry says the file has another hash: one flipped byte is enough to refuse it.
-        let Err(err) = factory().load(&LibraryRef {
+        let other = LibraryRef {
             path: file,
             sha256: "d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9".into(),
-        }) else {
+        };
+        let Err(err) = factory().load(Some(&other), platform::hid::bus()) else {
             panic!("a file with the wrong hash must not load");
         };
         assert!(

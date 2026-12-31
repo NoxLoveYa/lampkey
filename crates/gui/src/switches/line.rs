@@ -52,13 +52,22 @@ pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
     let why_not = match entry.status {
         DeviceStatus::SdkMissing => "Install the driver first",
         DeviceStatus::Error(_) | DeviceStatus::Disconnected => "Connect the keyboard first",
+        DeviceStatus::Refused(_) => "Lampkey leaves this keyboard alone",
         _ => "",
     };
-    if entry.switch.is_none() && matches!(entry.status, DeviceStatus::SdkMissing) {
+    let unlit = matches!(
+        entry.status,
+        DeviceStatus::SdkMissing | DeviceStatus::Refused(_)
+    );
+    if entry.switch.is_none() && unlit {
         return Line {
             name: "Not known yet".into(),
             status: None,
-            text: "Needs the driver first".into(),
+            text: match entry.status {
+                DeviceStatus::SdkMissing => "Needs the driver first",
+                _ => "Left alone",
+            }
+            .into(),
             can_choose: false,
             can_calibrate: false,
             why_not,

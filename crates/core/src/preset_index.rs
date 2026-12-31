@@ -24,6 +24,9 @@ use crate::{
     text::valid_text,
 };
 
+/// The layout of the `frame` of a preset that names none, here and in the window (`docs/PRESETS.md` §3): part of the
+/// format of the published index.
+pub const REFERENCE_LAYOUT: &str = "wooting/two-he-iso";
 /// `schema` of `index.json`. A newer index is refused whole (the GUI keeps the cached one).
 pub const INDEX_SCHEMA: u32 = 1;
 /// Largest `index.json` the app reads, checked before parsing.

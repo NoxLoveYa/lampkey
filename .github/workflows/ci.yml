@@ -67,8 +67,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Slint's font stack (fontique) links fontconfig.
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      # Every keyboard brand: `provider-*` takes a new one in without a change here.
       # xtask too: the preset bot's checks and the shell steps of its workflows run here as on the bot's runner.
-      - run: cargo test -p core -p effects -p catalog -p xtask --locked --no-fail-fast
+      - run: cargo test -p core -p effects -p catalog -p brands -p 'provider-*' -p xtask --locked --no-fail-fast
+      # A changed catalog is signed after its merge, so this only says it: release.yml refuses an unsigned one.
+      - name: The catalog is signed
+        run: |
+          cargo run --locked -p xtask -- catalog-verify ||
+            echo "::warning file=catalog/catalog.json::Not signed as it is. Expected until the catalog workflow has signed it on main; no release can be built before that."
       - run: cargo run --locked -p xtask -- presets check
       # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
       - run: cargo run --locked -p xtask -- layouts

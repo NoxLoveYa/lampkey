@@ -7,25 +7,21 @@
 
 use led_core::{
     preset::builtin_added,
-    preset_index::{Index, IndexEntry},
+    preset_index::{Index, IndexEntry, REFERENCE_LAYOUT},
 };
 
-use super::{
-    check::Checked,
-    frame,
-    layouts::{self, REFERENCE_LAYOUT},
-};
+use super::{check::Checked, frame};
 use crate::index_bot;
 
 /// One entry per file, with its thumbnail frame, sorted by id (by [`Index::new`]).
 pub fn build(files: &[Checked]) -> Result<Vec<IndexEntry>, String> {
-    let reference = layouts::load(REFERENCE_LAYOUT).ok_or("the reference layout is missing")?;
+    let reference = brands::layout(REFERENCE_LAYOUT).ok_or("the reference layout is missing")?;
     files
         .iter()
         .map(|c| {
             let layout = match &c.preset.layout {
                 Some(l) => {
-                    layouts::load(&l.id).ok_or_else(|| format!("{}: unknown layout", c.id))?
+                    brands::layout(&l.id).ok_or_else(|| format!("{}: unknown layout", c.id))?
                 }
                 None => reference.clone(),
             };
@@ -128,7 +124,7 @@ mod tests {
     #[test]
     fn frames_have_one_color_per_key_of_the_source_layout() {
         let list = entries(&[("profile/home.json", PAINT), ("effect/wave.json", WAVE)]);
-        let keys = |id: &str| layouts::load(id).unwrap().keys.len();
+        let keys = |id: &str| brands::layout(id).unwrap().keys.len();
         let by_id = |id: &str| list.iter().find(|e| e.id.to_string() == id).unwrap();
         assert_eq!(
             by_id("profile/home").frame_colors().len(),
@@ -155,7 +151,7 @@ mod tests {
             lit("profile/ring") > 0,
             "the ripple of the press is in the frame"
         );
-        assert!(lit("profile/ring") < layouts::load(REFERENCE_LAYOUT).unwrap().keys.len());
+        assert!(lit("profile/ring") < brands::layout(REFERENCE_LAYOUT).unwrap().keys.len());
         assert!(lit("effect/wave") > 0);
     }
 

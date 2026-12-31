@@ -174,13 +174,10 @@ impl App {
         let rows = self.keyboard_rows(entry.as_ref().map(|e| &e.id));
         ui.set_name_rows(model(if rows.len() > 1 { rows } else { Vec::new() }));
         let state = entry.as_ref().map(devices::state);
-        ui.set_state(
-            state
-                .as_ref()
-                .map_or(devices::brand::NONE_TO_SET_UP.into(), |s| {
-                    s.text.as_str().into()
-                }),
-        );
+        ui.set_state(state.as_ref().map_or_else(
+            || devices::brand::none_to_set_up(brands::BRANDS).into(),
+            |s| s.text.as_str().into(),
+        ));
         ui.set_state_trouble(state.as_ref().is_none_or(|s| s.trouble));
         ui.set_state_action(
             state
@@ -194,6 +191,7 @@ impl App {
             icon: SharedString::new(),
             line: match entry.as_ref().map(|e| &e.status) {
                 Some(DeviceStatus::SdkMissing) => "Needs the driver first".into(),
+                Some(DeviceStatus::Refused(_)) => "Left alone".into(),
                 _ => "Needs the keyboard first".into(),
             },
         };

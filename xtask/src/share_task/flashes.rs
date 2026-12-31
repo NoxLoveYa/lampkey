@@ -8,19 +8,18 @@ use effects::flash::{Scope, Verdict, check};
 use led_core::{
     Layer, Layout,
     preset::{Preset, ResolveOptions, apply_map, resolve},
+    preset_index::REFERENCE_LAYOUT,
 };
-use provider_wooting::models;
-
-use crate::presets_task::layouts::{self, REFERENCE_LAYOUT};
 
 /// How long one preset may be played: four cores of a GitHub runner play the shipped ones in seconds.
 const LIMIT: Duration = Duration::from_secs(5 * 60);
 
-/// The ids of the layouts the app ships.
+/// The ids of the layouts the app ships, those of every brand.
 fn shipped() -> impl Iterator<Item = String> {
-    models::all()
+    brands::BRANDS
         .iter()
-        .flat_map(|m| m.variants.iter().map(move |&v| models::layout_id(m, v)))
+        .flat_map(|b| brands::files(b.id))
+        .map(|(id, _)| id.to_owned())
 }
 
 /// `preset` as the app shows it on `target`: see `gui::presets::mapped`.
@@ -29,7 +28,7 @@ fn placed(preset: &Preset, target: &Layout) -> Vec<Layer> {
         return preset.layers.clone();
     }
     let made_on = preset.layout.as_ref().map(|l| l.id.as_str());
-    let source = made_on.and_then(layouts::load).unwrap_or_else(|| Layout {
+    let source = made_on.and_then(brands::layout).unwrap_or_else(|| Layout {
         keys: Vec::new(),
         ..target.clone()
     });
@@ -54,7 +53,7 @@ fn stages(preset: &Preset) -> Vec<(Layout, Vec<Layer>)> {
     let mut seen = BTreeSet::new();
     ids.retain(|id| seen.insert(id.clone()));
     ids.iter()
-        .filter_map(|id| layouts::load(id))
+        .filter_map(|id| brands::layout(id))
         .map(|layout| {
             let layers = placed(preset, &layout);
             (layout, layers)
@@ -112,7 +111,7 @@ mod tests {
             r##"{"schema":2,"name":"x","brightness":1,"layout":{"id":"wooting/60he-ansi"},
                 "layers":[{"mask":["Space"],"effect":{"type":"paint","keys":{"Space":"#ff0000"}}}]}"##,
         );
-        let split = layouts::load("wooting/60he-v2-ansi-split").unwrap();
+        let split = brands::layout("wooting/60he-v2-ansi-split").unwrap();
         let layers = placed(&painted, &split);
         let EffectSpec::Paint { keys } = &layers[0].effect else {
             panic!("paint")

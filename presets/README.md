@@ -89,7 +89,7 @@ cargo xtask presets check
   dark or dim. `"blend": "cover"` on a layer hides it completely. The other values are `add`,
   `brightest`, `tint`, `reveal`, `cut_out` and `contrast`.
 - **Layout.** `layout.id` is required when a layer paints keys or has a mask, and absent
-  otherwise. It is a Wooting layout id (`wooting/60he-ansi`) or a generic grid (`generic-6x21`). Every
+  otherwise. It is the id of a brand's layout (`wooting/60he-ansi`) or a generic grid (`generic-6x21`). Every
   painted key must exist on that layout.
 - **Format.** `"schema"` is `4` for a file with a scene or a `blend` other than the default, `3` when a
   painted or masked key is a `Space.n`, else `2`, as the app writes it. `"kind"` matches the folder. Files

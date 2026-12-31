@@ -191,7 +191,7 @@ their ids, so the online list hides an entry with a built-in id.
 - **PR check** (`cargo xtask presets check`, a step in `ci.yml`): size; schema; `kind` matches
   the folder; slug matches the file name; `validate`; for a built-in the base layer (§1), for any
   other file not the author `Lampkey`; meta limits; layout id is known
-  (`provider_wooting::load_layout` or a generic id); every key exists in that layout; names
+  (`brands::layout`); every key exists in that layout; names
   are unique; built-ins ≤ 128 KiB. Errors name the file and the field.
   `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB
   size, the entry cap). `ci.yml` fails a pull request that changes `presets/index.json`: only

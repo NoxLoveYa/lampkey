@@ -105,7 +105,7 @@ impl Area for Lighting {
 fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String, &'static str) {
     if let Some(trouble) = &head.trouble {
         return match trouble {
-            Trouble::NoKeyboard => (brand::NONE_FOUND.to_owned(), brand::TELL_US),
+            Trouble::NoKeyboard => (brand::none_found(brands::BRANDS), brand::TELL_US),
             Trouble::Unplugged => (
                 "Your keyboard is unplugged. Plug it in and this look lights it.".to_owned(),
                 "Keyboard setup",
@@ -119,6 +119,7 @@ fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String
                 "",
             ),
             Trouble::Device(why) => (sentence(why), "Try again"),
+            Trouble::Refused(words) => (words.clone(), ""),
             Trouble::LightOff => ("The light is off.".to_owned(), LIGHT_ON),
         };
     }
@@ -362,7 +363,7 @@ impl App {
                 }
             }
             Some(Trouble::Device(_)) => self.retry_devices(),
-            None => {}
+            Some(Trouble::Refused(_)) | None => {}
         }
     }
 }

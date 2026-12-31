@@ -10,7 +10,7 @@ on:
       - "presets/**"
       - "switches/**"
       - "crates/effects/**"
-      - "crates/provider-wooting/layouts/**"
+      - "crates/provider-*/layouts/**"
       - "crates/core/src/preset*.rs"
       - "crates/core/src/switch_index.rs"
       - "crates/core/src/switches/**"
