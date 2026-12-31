@@ -1,6 +1,12 @@
 //! Whether a stack of layers flashes more than WCAG 2.3.1 allows, on what reaches the keys. Shared presets are held
 //! to it before the owner is asked (`cargo xtask share`), since a stranger's preset must not trigger seizures.
 //!
+//! # What refuses and what warns
+//!
+//! A stack that breaks a rule with nobody typing, or with keys pressed or held one at a time, is refused
+//! ([`Verdict::Flashes`]). One that breaks a rule only while someone types is for the owner to decide
+//! ([`Verdict::WhileTyping`]). The rules are the same in both.
+//!
 //! # WCAG's rule
 //!
 //! Content passes with at most [`MOST`] general and at most [`MOST`] red flashes within any second, or when "the
@@ -40,10 +46,12 @@
 //! to bright within 100 ms.
 
 mod area;
+mod hands;
 mod measure;
 mod play;
 mod watch;
 
+pub use hands::Hands;
 pub use play::{Flash, Scope, Verdict, check};
 
 /// The most flashes of one kind within a second.

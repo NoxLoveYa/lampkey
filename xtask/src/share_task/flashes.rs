@@ -1,10 +1,11 @@
-//! A shared preset flashes no more than WCAG 2.3.1 allows before anyone is asked to approve it: a stranger's preset
-//! must not flash a keyboard in a way that can trigger seizures. It is played as `effects::flash` does, on every
-//! layout the app ships and the preset's own, with its painted keys and masks placed as the app places them.
+//! A shared preset is held to WCAG 2.3.1 before anyone is asked to approve it: a stranger's preset must not flash a
+//! keyboard in a way that can trigger seizures. It is played as `effects::flash` does, on every layout the app ships
+//! and the preset's own, with its painted keys and masks placed as the app places them. One that flashes with no fast
+//! typing is refused; one that does only while someone types gets a warning in the review, and the owner decides.
 
 use std::{collections::BTreeSet, time::Duration};
 
-use effects::flash::{Flash, MOST, Rule, Scope, Verdict, check};
+use effects::flash::{Flash, Hands, MOST, Rule, Scope, Verdict, check};
 use led_core::{
     Layer, Layout,
     preset::{Preset, ResolveOptions, apply_map, resolve},
@@ -61,22 +62,89 @@ fn stages(preset: &Preset) -> Vec<(Layout, Vec<Layer>)> {
         .collect()
 }
 
-/// `Some` says why `preset` does not pass.
-pub fn flashes(preset: &Preset) -> Option<String> {
+/// `Err` says why `preset` does not pass; `Some` is the warning its review carries, in Markdown.
+pub fn flashes(preset: &Preset) -> Result<Option<String>, String> {
     said(check(&stages(preset), Scope::SHARED, LIMIT))
 }
 
-fn said(verdict: Verdict) -> Option<String> {
+fn said(verdict: Verdict) -> Result<Option<String>, String> {
     match verdict {
-        Verdict::Passes => None,
-        Verdict::Flashes(flash) => Some(in_words(&flash)),
-        Verdict::TooLong => Some(format!(
+        Verdict::Passes => Ok(None),
+        Verdict::WhileTyping(flash) => Ok(Some(warning(&flash))),
+        Verdict::Flashes(flash) => Err(in_words(&flash)),
+        Verdict::TooLong => Err(format!(
             "It could not be checked for flashing within {} minutes: use fewer layers.",
             LIMIT.as_secs() / 60
         )),
     }
 }
 
+/// The key `id` as its cap reads, or by its id where the cap has a sign: nothing here may be read as Markdown.
+fn key_name(layout: &str, id: &str) -> String {
+    brands::layout(layout)
+        .and_then(|l| l.keys.into_iter().find(|k| k.id.to_string() == id))
+        .map(|k| k.label)
+        .filter(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| id.to_owned())
+}
+
+/// What the owner, and the author who reads along, are told of a preset that flashes only while someone types.
+fn warning(flash: &Flash) -> String {
+    let Flash {
+        layout,
+        hands,
+        rule,
+        per_second,
+        cm2,
+        ..
+    } = flash;
+    let when = match hands {
+        Hands::Tapping => "When someone taps one key 3 times a second",
+        Hands::Holding => "When someone holds a key down right after typing",
+        Hands::Palm => "When someone holds eight keys down at once",
+        _ => "When someone types fast (10 keys a second)",
+    };
+    let key = key_name(layout, flash.key.as_deref().unwrap_or_default());
+    let keys = match flash.keys() {
+        1 => "1 key".to_owned(),
+        n => format!("{n} keys"),
+    };
+    let size = format!("{keys} ({cm2:.0} cm²)");
+    let guideline = format!("the web guideline (WCAG 2.3.1) allows {MOST}");
+    let area = |red: &str| {
+        format!("about {size} near {key} flash {red}about {per_second} times a second; {guideline}")
+    };
+    let turns = |red: &str| {
+        format!(
+            "parts of the keyboard near {key}, about {size}, take turns to flash {red}about {per_second} times a \
+             second between them; {guideline}"
+        )
+    };
+    let what = match rule {
+        Rule::General => area(""),
+        Rule::GeneralInTurns => turns(""),
+        Rule::Red => area("red "),
+        Rule::RedInTurns => turns("red "),
+        Rule::Brightness => format!(
+            "the key {key} ({cm2:.0} cm²) goes from dark to bright about {per_second} times a second; Lampkey allows \
+             {MOST}"
+        ),
+        Rule::Jump => {
+            "the whole keyboard jumps from dark to bright at once, which Lampkey does not allow"
+                .to_owned()
+        }
+    };
+    // One key is under the area WCAG counts: only Lampkey's own rule is broken, and it says no more than that.
+    let risk = match rule {
+        Rule::Brightness | Rule::Jump => "",
+        _ => " That can trigger seizures in people with photosensitive epilepsy.",
+    };
+    format!(
+        "**Flashes while typing.** {when}, {what}.{risk} It does not flash when nobody types, or when keys are \
+         pressed one at a time. (The worst found, on `{layout}`.)\n\nFor the author: slower or dimmer changes would \
+         take it away. This is optional."
+    )
+}
 /// What the author of the preset is told: what flashes, when, how often, and what helps.
 fn in_words(flash: &Flash) -> String {
     let Flash {
@@ -89,10 +157,9 @@ fn in_words(flash: &Flash) -> String {
         ..
     } = flash;
     let key = flash.key.as_deref().unwrap_or_default();
-    let when = if flash.typing() {
-        "while someone types"
-    } else {
-        "with nobody typing"
+    let when = match flash.hands {
+        Hands::Off => "with nobody typing",
+        _ => "with no fast typing, from keys pressed or held one at a time",
     };
     let area = |colour: &str| {
         format!(
@@ -180,7 +247,7 @@ mod tests {
                 "colors":["#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000","#ffffff",
                           "#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000","#ffffff"]}}]}"##,
         );
-        let why = flashes(&strobe).unwrap();
+        let why = flashes(&strobe).unwrap_err();
         for said in ["seizures", "with nobody typing", "times a second", "dimmer"] {
             assert!(why.contains(said), "{said}: {why}");
         }
@@ -188,7 +255,52 @@ mod tests {
             r##"{"schema":2,"kind":"effect","name":"y","brightness":1,
                 "layers":[{"effect":{"type":"static","colors":["#10203f","#3f1020"]}}]}"##,
         );
-        assert_eq!(flashes(&calm), None);
-        assert!(said(Verdict::TooLong).unwrap().contains("fewer layers"));
+        assert_eq!(flashes(&calm), Ok(None));
+        assert!(said(Verdict::TooLong).unwrap_err().contains("fewer layers"));
+    }
+
+    /// The shipped `bass-cut`: calm until someone types, then rings cut dark holes into its wave.
+    #[test]
+    fn a_shipped_preset_that_flashes_only_in_typing_is_warned_of_in_plain_words() {
+        let bass_cut = preset(include_str!("../../../presets/profile/bass-cut.json"));
+        let warned = flashes(&bass_cut).unwrap().expect("a warning");
+        for said in [
+            "**Flashes while typing.** When someone types fast (10 keys a second), ",
+            " keys (",
+            " cm²) ",
+            " times a second",
+            "allows 3",
+            "photosensitive epilepsy",
+            "It does not flash when nobody types",
+            "on `",
+            "For the author: ",
+        ] {
+            assert!(warned.contains(said), "{said}: {warned}");
+        }
+    }
+
+    #[test]
+    fn a_red_flash_and_a_single_key_are_named_as_what_they_are() {
+        let flash = |rule, key: &str, cm2| Flash {
+            layout: "wooting/60he-ansi".into(),
+            doing: "one key tapped",
+            hands: Hands::Tapping,
+            at: 1.0,
+            key: Some(key.into()),
+            rule,
+            per_second: 6,
+            cm2,
+        };
+        let red = warning(&flash(Rule::Red, "KeyG", 22.0));
+        for said in [
+            "6 keys (22 cm²) near G flash red about 6",
+            "3 times a second",
+        ] {
+            assert!(red.contains(said), "{said}: {red}");
+        }
+        // A cap with a sign is named by the id of its key: nothing of it can be read as Markdown.
+        let one = warning(&flash(Rule::Brightness, "BracketLeft", 4.0));
+        assert!(one.contains("the key BracketLeft (4 cm²)"), "{one}");
+        assert!(!one.contains("seizures"), "{one}");
     }
 }
