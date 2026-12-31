@@ -26,6 +26,7 @@ fn greet(port: &mut Slow) -> Model<Board> {
     };
     match Akko.greet(&at, port).expect("it answers") {
         Greeting::Known(model) => model,
+        Greeting::InOurMode { .. } => panic!("taken to be in our mode"),
         Greeting::Refused(why) => panic!("{why}"),
     }
 }
@@ -40,6 +41,7 @@ fn keeps_the_rules() {
             device_id: 2753,
             ..known.clone()
         },
+        other: Keyboard::with([9, 1, 2, 8, 1, 2, 3]),
         known,
         take: board::take,
         sets_mode: |report| report[1] == packet::SET_LIGHTING,

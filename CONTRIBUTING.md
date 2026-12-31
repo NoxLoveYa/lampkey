@@ -49,7 +49,9 @@ A brand is one crate and its layout files, `crates/provider-<brand>`, and a few 
 - **Over HID, with no DLL.** You write the reports. Lampkey opens the board, keeps the time limits and the safety rules, and gives the board its own light back.
 - **With a vendor DLL.** You call the vendor's library. The app downloads it for the user, from an entry in the catalog.
 
-[docs/ADDING-A-BRAND.md](docs/ADDING-A-BRAND.md) has both, with a full sample. A brand must have been tried on a real board to be merged.
+[docs/ADDING-A-BRAND.md](docs/ADDING-A-BRAND.md) has both, with a full sample.
+
+**A board nobody has tried is in no release.** Its crate can be merged behind the cargo feature `untested-boards` (see [Untried boards](docs/ADDING-A-BRAND.md#untried-boards)). Without a board, ask in the issue for someone who has one.
 
 ## Licence
 

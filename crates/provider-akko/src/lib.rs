@@ -48,7 +48,7 @@ struct AkkoModel {
     max_fps: u16,
     /// The lighting that shows the frames. The board saves it.
     live: Lighting,
-    /// What a board gets back that was found in `live`, its own lighting being lost.
+    /// What a board gets back that was found in `live` and not read before by this process: its own lighting is lost.
     default: Lighting,
     frames: fn() -> Box<dyn Frames>,
 }
@@ -122,10 +122,11 @@ impl HidBrand for Akko {
             model.name
         );
         // Ours, which the board saved: a crash, a power cut or an unplug while it was lit left it there.
-        if own.mode() == model.live.mode() {
+        let in_our_mode = own.mode() == model.live.mode();
+        if in_our_mode {
             own = model.default;
         }
-        Ok(Greeting::Known(Model {
+        let known = Model {
             slug: model.slug,
             name: model.name,
             layout: model.layout,
@@ -138,7 +139,15 @@ impl HidBrand for Akko {
                 own,
                 frames: (model.frames)(),
             },
-        }))
+        };
+        Ok(if in_our_mode {
+            Greeting::InOurMode {
+                model: known,
+                own_light_from: |now, before| now.own = before.own,
+            }
+        } else {
+            Greeting::Known(known)
+        })
     }
 
     fn start(&self, board: &mut Board, link: &mut dyn HidLink) -> io::Result<()> {

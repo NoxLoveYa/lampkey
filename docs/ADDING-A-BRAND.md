@@ -2,7 +2,7 @@
 
 This page adds a made-up brand, Acme. Build, checks, licence and pull requests are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-Open an [issue](https://github.com/NoxLoveYa/lampkey/issues) first: which keyboard, which protocol or SDK, and whether you own the board. **A brand nobody has tried on a real board is not merged, so it is not in any release.** Without a board, keep it on your branch and ask in the issue for someone who has one.
+Open an [issue](https://github.com/NoxLoveYa/lampkey/issues) first: which keyboard, which protocol or SDK, and whether you own the board. **A board nobody has tried is in no release.** Its crate can be merged behind the cargo feature `untested-boards` (see [Untried boards](#untried-boards)). Without a board, ask in the issue for someone who has one.
 
 ## Which kind
 
@@ -37,11 +37,23 @@ In `crates/brands/Cargo.toml`, under `[dependencies]`:
 provider-acme.workspace = true
 ```
 
-In [`crates/brands/src/lib.rs`](../crates/brands/src/lib.rs), inside `brands!`, after the other brands, the layouts folder and the crate:
+In [`crates/brands/src/lib.rs`](../crates/brands/src/lib.rs), inside `brands!`, after the other brands and above `untested:`, the layouts folder and the crate:
 
 ```rust
 "acme" => provider_acme,
 ```
+
+## Untried boards
+
+While nobody has tried the board, everything about it is behind the cargo feature `untested-boards`, as [`provider-akko`](../crates/provider-akko/src/lib.rs) is:
+
+- The crate's `Cargo.toml` has it: `untested-boards = []` under `[features]`. The model and its USB ids are behind `#[cfg(any(test, feature = "untested-boards"))]`, so without the feature `usb_matches` lists nothing and the crate's own tests still run.
+- Its layout files are in `layouts-untested/<brand>/`, not `layouts/<brand>/`.
+- In `crates/brands/Cargo.toml` it joins the feature: `untested-boards = ["provider-akko/untested-boards", "provider-acme/untested-boards"]`.
+- In `brands!` its line goes below `untested:`.
+- To test and try it: `cargo test -p brands -p provider-acme --features untested-boards`, `cargo run -p brands --features untested-boards --example hw -- acme-hid`, and the app with `cargo run -p lampkey --features brands/untested-boards`.
+
+Once a board was tried: take the gates and the feature out, move the layout files to `layouts/<brand>/` and the line in `brands!` above `untested:`, and accept only the firmware that was tried.
 
 ## Over HID
 
@@ -63,8 +75,8 @@ The trait [`HidBrand`](../crates/core/src/hid_provider.rs):
 | Item | What it does |
 |---|---|
 | `type Board` | What you keep of one board: its own light above all. |
-| `hid()` | The USB ids and the interface: usage page, usage, input and feature report lengths as Windows counts them (report id included). `send`: feature reports, or output reports of a length. `answer`: see the rules. |
-| `greet()` | Asks the board what it is. `Known(Model)`, or `Refused(why)`. The window shows `why` and adds ", so it leaves it alone." |
+| `hid()` | The USB ids and the interface: usage page, usage, input and feature report lengths as Windows counts them (report id included; 0 for a kind of report the interface has none of). `send`: feature reports, or output reports of a length. `answer`: see the rules. |
+| `greet()` | Asks the board what it is. `Known(Model)`, `InOurMode` (rule 6) or `Refused(why)`. The window shows `why` and adds ", so it leaves it alone." |
 | `start()` | Optional. What must be set once before frames, such as a mode. |
 | `show()` | Sends one frame: one colour for each key of `layout`, in its order. |
 | `restore()` | Puts the board's own light back. |
@@ -76,12 +88,12 @@ And [`ProviderFactory`](../crates/core/src/provider.rs), as in the sample: `id`,
 ### Rules for your code
 
 1. **Ask before you write.** `greet` gets a port with no way to send light, but a question is a report too. Ask only what reads. The same bytes can mean something else on another board.
-2. **Refuse any model or firmware you have not tried.** Another firmware can give a command another meaning.
+2. **Refuse any model or firmware you have not tried.** Another firmware can give a command another meaning. An untried board has no tried firmware yet: log it, and accept only the tried one afterwards.
 3. **Build only the packets you need.** A bug cannot send a command that no code builds, such as a firmware update or a reset.
 4. **Know what your board saves to flash, and never send that with a frame.** Flash takes a limited number of writes, and frames come many times a second. `start` sets a mode once: before the first frame on a link, and again after a restore or a system sleep.
 5. **Keep no notes about the link in `Board`,** such as "the mode is on". `Board` outlives the link and a system sleep, so the note would be wrong. If you skip packets that have not changed, forget what you sent in `start`.
-6. **Restore what the board has saved, not what it shows.** After a crash it still shows Lampkey's light. If the board saves your mode too, and `greet` reads exactly that, keep the board's default.
-7. **Know how your board answers.** `AnswerBy::Input`: with its next input report. `AnswerBy::Feature { after }`: in a feature report, read after that time. Until the board has a new answer, that report holds the old one, so `after` must be long enough. Other programs' answers arrive too: `is_answer` must check that a report answers your question.
+6. **Restore what the board has saved, not what it shows.** After a crash it still shows Lampkey's light. If the board saves your mode too and `greet` reads exactly that, keep the board's default and say `Greeting::InOurMode`. A board that was unplugged while lit then still gets its own light back: your `own_light_from` takes it from what was read before the unplug, and nothing else, as the link is a new one.
+7. **Know how your board answers.** `AnswerBy::Input`: with its next input report. `AnswerBy::Feature { after }`: in a feature report, read after that time, so give it enough. Other programs' answers arrive too, and until the board has answered, a feature report can hold your own question or an earlier answer: `is_answer` takes only an answer to your question, never the question. Ask something else before you read what you will give back.
 8. **Stay inside the time limits:** 200 ms for one report, 500 ms for a turn. A turn is all of `greet`, `start`, one `show` or one `restore`, waits included. `ask` with no answer is a miss. For a question a board may leave unanswered, use `try_ask` (200 ms, then `None`). The keyboards and the window wait while you do.
 9. **Never try commands on a board to see what happens.** An unknown command can write flash or leave the board unusable. Take the protocol from the vendor's documents, from an open project (keep its licence), or from a USB capture of the vendor's program at work.
 10. **Write in your crate's README** where each fact comes from, and which board and firmware it was tried on.
@@ -164,12 +176,8 @@ impl HidBrand for Acme {
                 "Lampkey doesn't know this keyboard's firmware".into(),
             ));
         }
-        let mut effect = port.ask(&packet::read_effect(), &|a| a[1] == packet::READ_EFFECT)?[2];
-        // Ours, which the board saved: a crash, a power cut or an unplug left it.
-        if effect == packet::LIVE {
-            effect = DEFAULT;
-        }
-        Ok(Greeting::Known(Model {
+        let effect = port.ask(&packet::read_effect(), &|a| a[1] == packet::READ_EFFECT)?[2];
+        let mut model = Model {
             slug: "p6",
             name: "Acme P6",
             layout: "acme/p6-ansi",
@@ -177,7 +185,17 @@ impl HidBrand for Acme {
             matrix: (packet::ROWS, packet::COLUMNS),
             max_fps: 30,
             board: effect,
-        }))
+        };
+        if effect != packet::LIVE {
+            return Ok(Greeting::Known(model));
+        }
+        // Ours, which the board saved: a crash, a power cut or an unplug left it.
+        model.board = DEFAULT;
+        Ok(Greeting::InOurMode {
+            model,
+            // It was read before in this run: that effect, not the default.
+            own_light_from: |effect, before| *effect = before,
+        })
     }
 
     /// The effect that shows our colours. The board saves it, so it is never sent with a frame.
@@ -337,6 +355,10 @@ fn keeps_the_rules() {
             firmware: FIRMWARE + 1,
             ..known.clone()
         },
+        other: Board {
+            effect: 7,
+            ..known.clone()
+        },
         known,
         take,
         sets_mode: |report| report[1] == packet::SET_EFFECT,
@@ -426,7 +448,7 @@ cargo test -p brands -p provider-acme
 The first run adds your crate to `Cargo.lock`; commit it.
 
 - `-p brands` is the [contract](../crates/brands/tests/contract.rs) of every brand: your folder is registered, ids and USB ids are yours alone, layouts load and fit `matrix_size`, and either the catalog has your USB ids or your crate loads without a DLL and opens the ids of `usb_matches`.
-- `hid_rules`, in your crate, is for HID. You give it `take`, which treats a report as your board would, and `sets_mode`. It checks that nothing is written before the board is known or to an unknown firmware, that the mode is not set with every frame, that the board gets its own light back, and that the same frame looks the same after a restore, a failed report and a system sleep. It cannot check the time limits, the interface or your protocol.
+- `hid_rules`, in your crate, is for HID. You give it `take`, which treats a report as your board would, `sets_mode`, and your keyboard three ways: known, with an unknown firmware, and with another light. It checks that nothing is written before the board is known or to an unknown firmware, that the mode is not set with every frame, that the board gets its own light back, also after it was unplugged while lit, unless another light was chosen meanwhile, and that the same frame looks the same after a restore, a failed report, a replug and a system sleep. For a board that answers by feature report, your question and an earlier answer come before the new one. It cannot check the time limits, the interface or your protocol.
 - Test your packet bytes against what you saw the board take.
 - A DLL brand tests what needs no DLL: its model table and how a frame fills a buffer.
 
@@ -448,7 +470,9 @@ Then `cargo run -p lampkey`, and check by hand: unplug and plug in while lit, sl
 - All keyboards are written from one thread. A slow board slows the others.
 - USB only, and only by the ids you list. A wireless receiver has its own id: list it only if you tried it. Bluetooth is not seen.
 - A board that missed a time limit is left alone until it is plugged in again, also if the PC caused it by waking slowly.
-- Two boards of one model with no serial number can swap places after a replug.
+- Two boards of one model with no serial number can swap places after a replug. If they save your mode and were unplugged while lit, they can swap their own lights.
+- A board with one light for all keys cannot say so: the window draws each key in its colour.
+- A board that saves your mode loses its own light, and gets your default, after a crash, a kill or a power cut while it was lit, after a quit that left the light on and after a quit while it was unplugged. So does one with no serial number that comes back in another port.
 
 ## What the pull request says
 

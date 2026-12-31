@@ -41,6 +41,10 @@ fn keeps_the_rules() {
             firmware: FIRMWARE + 1,
             ..known.clone()
         },
+        other: Board {
+            effect: 7,
+            ..known.clone()
+        },
         known,
         take,
         sets_mode: |report| report[1] == packet::SET_EFFECT,

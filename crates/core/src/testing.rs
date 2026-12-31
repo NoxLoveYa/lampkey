@@ -25,7 +25,9 @@ use crate::{
 
 /// Takes one report as the board does: changes `board` where the report changes the keyboard, and gives the report
 /// it answers with, if it does: its next input report, or, where it answers by feature report ([`AnswerBy`]), what
-/// that report holds from now on. The report taken is filled up to the length of its interface.
+/// that report holds from now on. The report taken is filled up to the length of its interface. The stand-in is as
+/// slow as a board may be to answer by feature report: before the new answer, that report gives the question, where
+/// it went as a feature report, and then what it held before.
 pub type Take<S> = fn(&mut S, &[u8]) -> Option<Vec<u8>>;
 
 /// What goes wrong with the reports to a board, from now on.
@@ -53,7 +55,7 @@ struct Plugged<S> {
     /// The reports that reached it, and how many of them were no question.
     log: Vec<Vec<u8>>,
     sent: usize,
-    /// Its feature report: the last answer it made.
+    /// Its feature report: the last answer it made, also over links.
     feature: Vec<u8>,
     /// How often it was lent.
     turns: usize,
@@ -147,6 +149,11 @@ impl<S: Clone + Send + 'static> StandBus<S> {
         self.at(port, |p| p.fault = fault);
     }
 
+    /// The board's feature report holds `answer`, as after an earlier question.
+    fn hold(&self, port: &str, answer: Vec<u8>) {
+        self.at(port, |p| p.feature = answer);
+    }
+
     pub fn hide(&self, port: &str, hidden: bool) {
         self.at(port, |p| p.hidden = hidden);
     }
@@ -222,6 +229,7 @@ impl<S: Clone + Send + 'static> HidBus for StandBus<S> {
             plug: plugged.plug,
             length: length.into(),
             answer: hid.answer,
+            echoes: hid.send == SendBy::Feature,
             feature: hid.hid.feature_report.into(),
             take: self.take,
             dead: false,
@@ -234,6 +242,8 @@ struct Link<S> {
     plug: u64,
     length: usize,
     answer: AnswerBy,
+    /// Reports go as feature reports, so that report holds a question until the board has answered it.
+    echoes: bool,
     /// The length of a feature report.
     feature: usize,
     take: Take<S>,
@@ -241,7 +251,8 @@ struct Link<S> {
 }
 
 impl<S> Link<S> {
-    fn report(&mut self, report: &[u8], sent: bool) -> io::Result<Option<Vec<u8>>> {
+    /// Sends one report and gives what reading for a reply finds, one read after another.
+    fn report(&mut self, report: &[u8], sent: bool) -> io::Result<Vec<Vec<u8>>> {
         if self.dead {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -269,16 +280,21 @@ impl<S> Link<S> {
         }
         plugged.sent += usize::from(sent);
         let answer = (self.take)(&mut plugged.board, &filled);
-        plugged.log.push(filled);
+        plugged.log.push(filled.clone());
         if self.answer == AnswerBy::Input {
-            return Ok(answer);
-        }
-        // The answer stays there until the board makes another, also over links.
-        if let Some(answer) = answer {
-            plugged.feature = answer;
+            return Ok(answer.into_iter().collect());
         }
         plugged.feature.resize(self.feature, 0);
-        Ok(Some(plugged.feature.clone()))
+        let before = plugged.feature.clone();
+        if let Some(answer) = answer {
+            plugged.feature = answer;
+            plugged.feature.resize(self.feature, 0);
+        }
+        let question = self.echoes.then_some(filled);
+        let reads = question
+            .into_iter()
+            .chain([before, plugged.feature.clone()]);
+        Ok(reads.collect())
     }
 }
 
@@ -338,7 +354,8 @@ impl<S> Link<S> {
         question: &[u8],
         is_answer: &dyn Fn(&[u8]) -> bool,
     ) -> io::Result<Option<Vec<u8>>> {
-        Ok(self.report(question, false)?.filter(|a| is_answer(a)))
+        let reads = self.report(question, false)?;
+        Ok(reads.into_iter().find(|report| is_answer(report)))
     }
 }
 
@@ -352,16 +369,20 @@ impl<S: Send> HidLink for Link<S> {
 pub struct StandIn<S> {
     /// The id it is plugged in with, one that the brand's `hid()` lists.
     pub usb: (u16, u16),
-    /// The keyboard with a firmware the brand knows, showing its own light.
+    /// The keyboard with a firmware the brand knows, showing its own light: not the brand's default, or a brand that
+    /// loses it goes unseen.
     pub known: S,
     /// The same with a firmware the brand never saw.
     pub unknown: S,
+    /// `known` showing another light of its own, as its owner may choose on another PC.
+    pub other: S,
     /// All of the keyboard that the reports change is in `S`: what the brand writes must show there, or nothing is
     /// proved. `S` is what the keyboard holds, not a history of reports: the same frame twice leaves it the same, and
     /// where setting a mode of light clears what was shown, it does so here too.
     pub take: Take<S>,
     /// Whether a report, the report id in front, sets the mode of light, which a board may save: the brand is held to
-    /// setting it once, not with every frame. `|_| false` for a board whose light needs no mode.
+    /// setting it once, not with every frame. Those it sends, taken by `known`, are also what the board comes back with
+    /// when it was unplugged while lit. `|_| false` for a board whose light needs no mode.
     pub sets_mode: fn(&[u8]) -> bool,
 }
 
@@ -429,6 +450,15 @@ impl<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static> Rig<H, S> {
         log.iter().filter(|r| (self.sets_mode)(r)).count()
     }
 
+    /// Unplugged, seen gone, and plugged in again as `board`.
+    fn replug(&mut self, usb: (u16, u16), id: &DeviceId, board: &S) {
+        self.bus.unplug(PORT);
+        assert!(self.provider.devices().expect("the list").is_empty());
+        assert!(self.light(id, LIT).is_err(), "an unplugged one is lit");
+        self.bus.plug(PORT, usb, board.clone());
+        assert_eq!(&self.keyboard().id, id, "another id after a replug");
+    }
+
     fn own_light(&self, when: &str) {
         assert_eq!(
             self.bus.board(PORT),
@@ -444,6 +474,8 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     brand: impl Fn() -> H,
     stand: &StandIn<S>,
 ) {
+    assert_ne!(stand.other, stand.known, "`other` has another light");
+
     // A keyboard the brand knows.
     let mut rig = Rig::new(brand(), stand, &stand.known);
     let id = rig.keyboard().id;
@@ -497,11 +529,7 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     let mut rig = Rig::new(brand(), stand, &stand.known);
     let id = rig.keyboard().id;
     rig.lit(&id);
-    rig.bus.unplug(PORT);
-    assert!(rig.provider.devices().expect("the list").is_empty());
-    assert!(rig.light(&id, LIT).is_err(), "an unplugged one is lit");
-    rig.bus.plug(PORT, stand.usb, stand.known.clone());
-    assert_eq!(rig.keyboard().id, id, "another id after a replug");
+    rig.replug(stand.usb, &id, &stand.known);
     rig.own_light("after a replug: the look wrote to it");
     rig.lit(&id);
     rig.provider.release();
@@ -574,6 +602,61 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     );
     rig.provider.restore(&id).expect("its own light goes back");
     rig.own_light("after a system sleep");
+
+    // Unplugged while lit, and back with what it saved: the mode that was set, and nothing in its memory.
+    let mut rig = Rig::new(brand(), stand, &stand.known);
+    let id = rig.keyboard().id;
+    rig.lit(&id);
+    let shown = rig.bus.board(PORT);
+    let mut saved = stand.known.clone();
+    for report in rig.bus.log(PORT).iter().filter(|r| (stand.sets_mode)(r)) {
+        (stand.take)(&mut saved, report);
+    }
+    rig.replug(stand.usb, &id, &saved);
+    rig.provider.restore(&id).expect("its own light goes back");
+    rig.own_light(
+        "after it was unplugged while lit: a greet that finds the mode start sets says InOurMode, and takes its own \
+         light from before",
+    );
+    rig.lit(&id);
+    assert_eq!(
+        rig.bus.board(PORT),
+        shown,
+        "the same frame shows something else after a replug while lit: what start readies or forgets is missing"
+    );
+    rig.provider.release();
+    rig.own_light("after a replug while lit and release");
+
+    // The same, but its owner chose another light on another PC meanwhile: that one counts.
+    let mut rig = Rig::new(brand(), stand, &stand.known);
+    let id = rig.keyboard().id;
+    rig.lit(&id);
+    rig.replug(stand.usb, &id, &stand.other);
+    rig.known = stand.other.clone();
+    rig.provider.restore(&id).expect("nothing to put back");
+    rig.own_light(
+        "that was chosen while it was away: InOurMode is only for a board found in the mode start sets",
+    );
+    rig.lit(&id);
+    rig.provider.release();
+    rig.own_light("that was chosen while it was away, after release");
+
+    // Its feature report can still hold what it answered before its owner chose another light, to another program too.
+    let mut rig = Rig::new(brand(), stand, &stand.known);
+    rig.keyboard();
+    for question in rig.bus.log(PORT) {
+        let Some(older) = (stand.take)(&mut stand.other.clone(), &question) else {
+            continue;
+        };
+        let mut rig = Rig::new(brand(), stand, &stand.known);
+        rig.bus.hold(PORT, older);
+        let id = rig.keyboard().id;
+        rig.lit(&id);
+        rig.provider.release();
+        rig.own_light(
+            "after an older answer was in its feature report: ask something else before what is given back",
+        );
+    }
 
     // A firmware the brand never saw.
     let mut rig = Rig::new(brand(), stand, &stand.unknown);

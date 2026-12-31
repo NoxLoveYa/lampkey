@@ -49,9 +49,10 @@ for a board whose own lighting is lost the fixed colour (mode 1) in white.
 - **A reply can be the one before** (`src/talk.rs`), or the question itself: a reply has the question's command and is
   not the question, and the device id is asked before the lighting, so that no lighting read earlier is taken for the
   one the board has now.
-- **A crash, a power cut or an unplug while lit** leaves the keyboard in mode 21, saved. A keyboard found in mode 21
-  gets the fixed white at the end; what it had before is lost, as the shared code keeps nothing of a board that was
-  unplugged. So does one that another program left in that mode.
+- **A crash, a power cut or an unplug while lit** leaves the keyboard in mode 21, saved. Replugged while Lampkey runs,
+  it still gets its own lighting back, as read before (without a serial number, only in the same port). Else a keyboard
+  found in mode 21 gets the fixed white at the end, and what it had before is lost. So it is after a crash, and with a
+  keyboard that another program left in that mode.
 - **Reports are kept 12 ms apart**, and 100 ms pass after a saved one. The layout is `Guessed`: the board says its
   model, not ANSI or ISO.
 
@@ -72,8 +73,10 @@ You need Windows, the keyboard and [what builds Lampkey](../../CONTRIBUTING.md#b
 6. Unplug the keyboard and plug it in again: your lighting must still be there.
 7. If all of that works, `cargo run -p lampkey --features brands/untested-boards`: choose looks, lock and unlock, sleep
    the PC and wake it, quit. After quit the board must show your own lighting.
-8. Last, as it loses your lighting: start the app again, unplug and plug in while lit (it must light again), and quit.
-   The keyboard should show plain white: set your own effect again with its keys.
+8. Start the app again, unplug and plug in while lit (it must light again), and quit: your own lighting must come
+   back.
+9. Last, as it loses your lighting: start the app, unplug while lit, quit Lampkey, plug in again, then start and quit
+   it. The keyboard should show plain white: set your own effect again with its keys.
 
 Report in an [issue](https://github.com/NoxLoveYa/lampkey/issues):
 
@@ -81,7 +84,7 @@ Report in an [issue](https://github.com/NoxLoveYa/lampkey/issues):
 - The colours you saw, in their order, and whether red looked red (not green or blue).
 - Whether your lighting came back with the same effect, colour, brightness and speed, also after step 6.
 - Whether your keyboard is ANSI or ISO, and anything that differs from the layout in the app.
-- What went wrong in steps 7 and 8, if anything, and `daemon.log` from `%LOCALAPPDATA%\lampkey\logs`.
+- What went wrong in steps 7 to 9, if anything, and `daemon.log` from `%LOCALAPPDATA%\lampkey\logs`.
 - If it says `no keyboard to light`: the lines above it, such as `… boards and … interfaces, none is opened`.
 
 ## Where the two documents disagree or leave doubt

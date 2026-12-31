@@ -71,9 +71,9 @@ pub enum AnswerBy {
     /// With its next input report.
     Input,
     /// With the feature report of the question's report id, [`VendorHid::feature_report`] bytes of it, not read before
-    /// `after` has passed since the question. Until the board has made its answer that report holds the one before,
-    /// which `is_answer` cannot tell from the new one where both answer the same question: `after` has to be long
-    /// enough for that. It is part of the turn's time.
+    /// `after` has passed since the question. Until the board has made its answer that report holds the question or the
+    /// answer before. `is_answer` must not take the question, and it cannot tell the answer before from the new one
+    /// where both answer the same question: `after` has to be long enough for that. It is part of the turn's time.
     Feature { after: Duration },
 }
 
