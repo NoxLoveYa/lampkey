@@ -27,8 +27,11 @@ Quit a running Lampkey first (tray icon, Quit): only one runs at a time. The des
 cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
+cargo clippy --workspace --all-targets --features brands/untested-boards --locked -- -D warnings
+cargo test -p brands --features untested-boards --locked --no-fail-fast
 cargo check -p daemon --all-targets --locked
 cargo build --release --locked -p lampkey
+./scripts/untested-boards.ps1 -Exe target/release/lampkey.exe
 ./scripts/third-party.ps1 -Check
 ```
 
