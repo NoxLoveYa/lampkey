@@ -2,7 +2,7 @@
 //! `settings.json`, and changed in Settings. Not one of the daemon's settings: only this window goes online for them.
 //! Anything the file holds but the two words counts as not asked yet, so a damaged file never means yes.
 
-use std::{io, path::Path};
+use std::{fs, io, path::Path};
 
 const FILE: &str = "shared-presets.txt";
 const READ_LIMIT: usize = 16;
@@ -24,9 +24,26 @@ pub fn read(dir: &Path) -> Answer {
     }
 }
 
-pub fn write(dir: &Path, yes: bool) -> io::Result<()> {
+/// An answer the next run will not know.
+#[derive(Debug)]
+pub struct Unkept {
+    pub error: io::Error,
+    /// It was a no, and the file that may still say yes could not be deleted.
+    pub old_yes: bool,
+}
+
+/// Keeps the answer. When it cannot be written, the file of the old one is deleted: a yes must not count again once it
+/// was taken back, and without the file the question is asked anew.
+pub fn write(dir: &Path, yes: bool) -> Result<(), Unkept> {
     let word = if yes { "yes" } else { "no" };
-    catalog::write_atomic(&dir.join(FILE), word.as_bytes())
+    let file = dir.join(FILE);
+    catalog::write_atomic(&file, word.as_bytes()).map_err(|error| {
+        let left = fs::remove_file(&file).is_err_and(|gone| gone.kind() != io::ErrorKind::NotFound);
+        Unkept {
+            error,
+            old_yes: left && !yes,
+        }
+    })
 }
 
 #[cfg(test)]

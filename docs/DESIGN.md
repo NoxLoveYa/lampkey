@@ -243,7 +243,8 @@ does.
 Cards in 5 columns, each effect once. Changing a layer opens on the role of its effect, with that one chosen; adding as in
 5.4. Search looks at name, description and words like "fire", through all roles, with a heading per role. Presets offers
 built-in and downloaded presets of one layer, and the layers above the base out of larger ones; Yours the same of your own.
-Of a shared preset, layers that are switched off are not offered. Equal ones appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to
+Of a shared preset, a layer that is off or at zero brightness or strength is not offered, here or to "Add as a layer". Equal
+ones appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to
 Customise, with a toast to undo it. Keys, strength, mix, brightness and visibility of the layer stay. The layer takes the
 name of the preset, or loses the name an effect gave it; a name the user typed stays.
 
@@ -348,13 +349,14 @@ typeface, source code, licences of others.
 
 ### 5.12 Share (`app-share*`)
 Stage screen, from the menu of a look or an own preset. The stage shows the light that will be shared, as it was when the page
-opened, unsaved changes included. The line under the title says, before the button is pressed, that Continue opens GitHub with
-this look filled in and that it is public once submitted, with the GitHub name. After that come the names of the layers and of
-the keyboard that are in the file, as they are. More than two lines scroll, and the keyboard begins lower to leave room for the
-second. A layer that is off or at zero strength is not sent: the stage, the names and the checks leave it out, and the line says
-so before the names, only then. Dock, sheet: Name, Your name (optional, kept for
-the next time), Tags, Description (280), and the three steps that follow. **Continue on GitHub** opens the filled form in the
-browser. Lampkey itself sends nothing.
+opened, unsaved changes included. The line under the title says, before the button is pressed, that Continue sends this look
+to GitHub, into a form that is filled in (GitHub has it as the page opens, before anything is submitted), and that it is public
+once submitted, free to use, with the GitHub name; a narrow window says the same in fewer words. After that come the names of
+the layers and of the keyboard that are in the file, as they are. More than two lines scroll, and the keyboard begins lower to
+leave room for the second. A layer that is off or at zero strength is not sent: the stage, the names and the checks leave it
+out, and the line says so before the names, only then. Dock, sheet: Name, Your name (optional, kept for the next time), Tags,
+Description (280), and the three steps that follow. **Continue on GitHub** opens the filled form in the browser. Lampkey
+itself sends nothing: the browser does.
 
 What the bot would refuse is said here first, next to its cause, and the button is off: a name that is taken (built in, or in the
 list this computer has), the name Lampkey as author, a description that is too long, and in the line under the title a light

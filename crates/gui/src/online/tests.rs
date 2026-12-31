@@ -164,7 +164,7 @@ fn a_file_larger_than_listed_is_refused_before_it_is_read_whole() {
 }
 
 #[test]
-fn a_download_reports_the_hash_it_was_started_for() {
+fn a_download_reports_the_entry_it_was_started_for() {
     let rig = Rig::new();
     rig.net.put(&published());
     rig.refresh();
@@ -174,7 +174,7 @@ fn a_download_reports_the_hash_it_was_started_for() {
         .download(1, entry.clone(), index.commit.clone(), Rig::cancel());
     let msgs = rig.inbox.lock().unwrap();
     assert!(
-        matches!(msgs.last(), Some(Msg::Downloaded { sha, .. }) if *sha == entry.sha256),
+        matches!(msgs.last(), Some(Msg::Downloaded { entry: of, .. }) if **of == entry),
         "{msgs:?}"
     );
 }

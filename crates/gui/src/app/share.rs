@@ -1,6 +1,7 @@
 //! Share (`docs/DESIGN.md` 5.12, `docs/PRESETS.md` 9): a look, or a preset of your own, goes to GitHub for everyone.
-//! Lampkey sends nothing: it opens the form of the project in the browser with the preset in it, and the person sends
-//! that. What goes into the form is what the page shows, and what the bot behind it would refuse is said here first.
+//! Lampkey itself sends nothing: it opens the form of the project in the browser with the preset in its address, so
+//! GitHub has it as the page opens, and it is public once the person submits. What goes into the form is what the page
+//! shows, and what the bot behind it would refuse is said here first.
 
 use std::rc::Rc;
 
@@ -263,9 +264,10 @@ fn public_text(of: &Shared, names: &str, copies: bool, left_out: bool) -> (Strin
             format!("Copies {it} for you to paste on GitHub."),
         )
     } else {
+        // The preset is in the address of the form: GitHub has it as soon as the page opens.
         (
-            format!("Continue opens GitHub with {it} filled in."),
-            format!("Continue opens GitHub with {it}."),
+            format!("Continue sends {it} to GitHub, into a form that is filled in."),
+            format!("Continue sends {it} to GitHub."),
         )
     };
     // The names come last: however many they are, what happens to them has been said.

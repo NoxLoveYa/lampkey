@@ -200,7 +200,7 @@ fn the_names_in_the_file_are_said_before_anything_leaves() {
     for said in [ui.get_sub(), ui.get_sub_short()] {
         assert!(said.ends_with(&named), "{said}");
         assert!(
-            said.starts_with("Continue opens GitHub with this look"),
+            said.starts_with("Continue sends this look to GitHub"),
             "{said}"
         );
         assert!(said.contains("once you submit it"), "{said}");
