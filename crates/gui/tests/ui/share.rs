@@ -225,7 +225,7 @@ const DIMMED: (&str, &str) = (
 /// A layer that is off or has no strength stays here: the line, the names and the link leave it out, and it is said.
 #[test]
 fn layers_that_do_not_show_are_left_out_and_it_is_said() {
-    let said = "Layers that are off or at zero strength are left out.";
+    let said = "Layers that give no light are left out.";
     let keys = [(KeyId::KeyW, Rgb::WHITE)].into();
     let mut off = Layer::new(EffectSpec::Paint { keys });
     (off.name, off.enabled) = ("Keys of my own".into(), false);

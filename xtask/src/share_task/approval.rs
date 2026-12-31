@@ -32,6 +32,8 @@ pub struct Comment {
     pub created_at: String,
     pub updated_at: String,
     pub issue_url: String,
+    /// Written by a person: an account of type `User`, not through an app.
+    pub person: bool,
 }
 
 pub fn read_comment(path: &Path) -> Result<Comment, String> {
@@ -47,6 +49,7 @@ pub fn read_comment(path: &Path) -> Result<Comment, String> {
         created_at: text("created_at")?,
         updated_at: text("updated_at")?,
         issue_url: text("issue_url")?,
+        person: comment["user"]["type"] == "User" && comment["performed_via_github_app"].is_null(),
     })
 }
 
@@ -81,6 +84,9 @@ pub fn standing<'a>(
     if issue.labels.iter().any(|l| l == "published") {
         return Err("the preset of this issue is published already");
     }
+    if !comment.person {
+        return Err("the comment is not a person's: an app or a bot approves nothing");
+    }
     if comment.created_at != comment.updated_at {
         return Err("the comment was edited: post the line again, as a new comment");
     }
@@ -112,7 +118,25 @@ mod tests {
             created_at: "2026-12-30T10:00:00Z".into(),
             updated_at: "2026-12-30T10:00:00Z".into(),
             issue_url: "https://api.github.com/repos/o/r/issues/3".into(),
+            person: true,
         }
+    }
+
+    #[test]
+    fn a_bot_or_an_app_is_no_person() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("comment.json");
+        let person = |user: &str, app: &str| {
+            let comment = format!(
+                r#"{{"body":"x","created_at":"a","updated_at":"a","issue_url":"u","user":{{"type":"{user}"}},
+                "performed_via_github_app":{app}}}"#
+            );
+            std::fs::write(&path, comment).unwrap();
+            read_comment(&path).unwrap().person
+        };
+        assert!(person("User", "null"));
+        assert!(!person("Bot", "null"));
+        assert!(!person("User", r#"{"id":1}"#));
     }
 
     #[test]
@@ -137,7 +161,8 @@ mod tests {
     fn only_a_new_comment_on_an_open_issue_of_this_repository_stands() {
         assert_eq!(standing(&issue(), &comment(), "o/r", 7), Ok(A));
         type Edit = fn(&mut Issue, &mut Comment);
-        let edits: [Edit; 8] = [
+        let edits: [Edit; 9] = [
+            |_, c| c.person = false,
             |i, _| i.state = "closed".into(),
             |i, _| i.locked = true,
             |i, _| i.labels.push("published".into()),

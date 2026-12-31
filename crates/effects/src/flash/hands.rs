@@ -1,4 +1,4 @@
-//! What the hands do while a stack is played: nothing, one key at a time, or typing.
+//! What the hands do while a stack is played: nothing, one key on a board at rest, keys one after another, or typing.
 
 use led_core::{KeyState, Layout};
 
@@ -9,8 +9,10 @@ use super::measure::SECOND;
 pub enum Hands {
     /// Nobody typing.
     Off,
-    /// One key at a time: pressed once, or held, with seconds between two.
+    /// One key pressed once, or held, on a board at rest.
     OneKey,
+    /// One key after another, seconds apart, each on what the ones before left.
+    InTurn,
     /// Ten presses a second.
     Fast,
     /// One key tapped three times a second.
@@ -25,7 +27,12 @@ pub enum Hands {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Play {
     Nobody,
-    OneKey,
+    /// One press on a board at rest: the slot, and for how many frames it is down.
+    Press {
+        slot: usize,
+        down: usize,
+    },
+    InTurn,
     Typing,
 }
 
@@ -39,7 +46,7 @@ type Pattern = (&'static str, Hands, fn(usize, usize) -> Strokes);
 fn taps(f: usize, per_second: f32, slot: impl Fn(usize) -> usize) -> Strokes {
     let step = 60.0 / per_second;
     let mut out = Vec::new();
-    for (back, state) in [(0, KeyState::Down), (4, KeyState::Up)] {
+    for (back, state) in [(0, KeyState::Down), (TAP, KeyState::Up)] {
         if let Some(at) = f.checked_sub(back) {
             let i = (at as f32 / step).ceil() as usize;
             if (i as f32 * step) as usize == at {
@@ -84,16 +91,19 @@ const PATTERNS: [Pattern; 6] = [
 const PLAYED: usize = 240;
 const PAUSE: usize = 180;
 
-/// One key at a time: the frame of the single press, and the most frames of silence after it.
-const ONCE: usize = 30;
-const QUIET: usize = 60 * SECOND as usize;
-/// Then each key in turn: the frames from one to the next, and how long each is held.
-const TURN: usize = 6 * SECOND as usize;
-const HELD: usize = 5 * SECOND as usize;
+/// The frames a key is down in a single press.
+pub(super) const TAP: usize = 4;
+/// The frame of a press on a board at rest.
+pub(super) const ONCE: usize = 30;
+/// The frames from one key to the next when they are pressed in turn, and how long each is held.
+pub(super) const TURN: usize = 6 * SECOND as usize;
+pub(super) const HELD: usize = 5 * SECOND as usize;
+/// The most frames of silence after one press.
+pub(super) const QUIET: usize = 60 * SECOND as usize;
 
 /// What the hands do on one layout.
 pub(super) struct Fingers {
-    /// Every slot, in the order the keys are held one at a time: the largest key first, then across the board.
+    /// Every slot, in the order the keys are pressed: the largest key first, then across the board.
     order: Vec<usize>,
 }
 
@@ -124,6 +134,10 @@ impl Fingers {
         Self { order }
     }
 
+    pub(super) fn order(&self) -> &[usize] {
+        &self.order
+    }
+
     /// Frame `f` of a run of `frames`: the name of what is done, what it is, and the strokes.
     pub(super) fn frame(
         &self,
@@ -133,28 +147,41 @@ impl Fingers {
     ) -> (&'static str, Hands, Strokes) {
         match play {
             Play::Nobody => ("nobody typing", Hands::Off, Vec::new()),
-            Play::OneKey => self.one_key(f, QUIET.min(frames / 6)),
+            Play::Press { slot, down } => {
+                let strokes = match f {
+                    ONCE => vec![(slot, KeyState::Down)],
+                    _ if f == ONCE + down => vec![(slot, KeyState::Up)],
+                    _ => Vec::new(),
+                };
+                let name = if down == TAP {
+                    "one key pressed once"
+                } else {
+                    "one key held"
+                };
+                (name, Hands::OneKey, strokes)
+            }
+            Play::InTurn => self.in_turn(f, QUIET.min(frames / 6)),
             Play::Typing => self.typing(f),
         }
     }
 
-    /// One press and `quiet` frames of nothing, to see what it starts; then each key held in turn.
-    fn one_key(&self, f: usize, quiet: usize) -> (&'static str, Hands, Strokes) {
-        let Some(at) = f.checked_sub(quiet) else {
-            let strokes = match f {
-                ONCE => vec![(self.order[0], KeyState::Down)],
-                _ if f == ONCE + 4 => vec![(self.order[0], KeyState::Up)],
-                _ => Vec::new(),
-            };
-            return ("one key pressed once", Hands::OneKey, strokes);
+    /// One press and `quiet` frames of nothing, then each key held in turn: what builds up over presses seconds apart.
+    fn in_turn(&self, f: usize, quiet: usize) -> (&'static str, Hands, Strokes) {
+        let name = "keys pressed one after another";
+        let (slot, at, down) = match f.checked_sub(quiet) {
+            None => (self.order[0], f.checked_sub(ONCE), TAP),
+            Some(at) => (
+                self.order[(at / TURN) % self.order.len()],
+                Some(at % TURN),
+                HELD,
+            ),
         };
-        let slot = self.order[(at / TURN) % self.order.len()];
-        let strokes = match at % TURN {
-            0 => vec![(slot, KeyState::Down)],
-            HELD => vec![(slot, KeyState::Up)],
+        let strokes = match at {
+            Some(0) => vec![(slot, KeyState::Down)],
+            Some(at) if at == down => vec![(slot, KeyState::Up)],
             _ => Vec::new(),
         };
-        ("keys held one at a time", Hands::OneKey, strokes)
+        (name, Hands::InTurn, strokes)
     }
 
     fn typing(&self, f: usize) -> (&'static str, Hands, Strokes) {

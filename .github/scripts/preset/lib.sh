@@ -45,20 +45,26 @@ may_write() {
   [[ $permission == admin || $permission == write ]]
 }
 
-# What main (origin/main) holds that the bot committed for this issue: one `<digest> <kind>/<slug>` line for each
-# preset file that is still there.
-published_here() {
-  local commit path
-  for commit in $(git log --format=%H --author='github-actions\[bot\]' --extended-regexp \
-    --grep="^feat: the shared preset [a-z0-9-]+ \(#$NUMBER\)$" origin/main); do
-    for path in $(git diff-tree --no-commit-id --name-only -r --diff-filter=A "$commit" -- presets); do
-      if git cat-file -e "origin/main:$path" 2> /dev/null; then
-        printf '%s %s\n' "$(git cat-file blob "origin/main:$path" | sha256sum | cut -d' ' -f1)" \
-          "$(sed -E 's#^presets/(.*)\.json$#\1#' <<< "$path")"
-      fi
-    done
-  done
+# The bot's record of what it published for this issue, from the commit on main (origin/main): `<approval comment>
+# <path> <digest>`, empty when there is none. An issue publishes one preset, so there is one at most.
+record_of() {
+  local line
+  line=$(git log -n 1 --author='github-actions\[bot\]' --grep="^Preset-Issue: $ISSUE_ID\$" \
+    --format='%(trailers:key=Preset-Approval,valueonly,separator=%x20) %(trailers:key=Preset-Path,valueonly,separator=%x20) %(trailers:key=Preset-SHA256,valueonly,separator=%x20)' \
+    origin/main)
+  [[ -z $line ]] || [[ $line =~ ^[0-9]+\ presets/(profile|effect)/[a-z0-9-]{1,48}\.json\ [0-9a-f]{64}$ ]] ||
+    { echo "the record of this issue on main cannot be read" >&2; exit 1; }
+  printf '%s' "$line"
 }
+
+# Whether the file of a record is still on main as it was published.
+as_published() {
+  git cat-file -e "origin/main:$1" 2> /dev/null &&
+    [[ $(git cat-file blob "origin/main:$1" | sha256sum | cut -d' ' -f1) == "$2" ]]
+}
+
+# `<kind>/<slug>` of the path of a record.
+id_of() { local id=${1#presets/}; echo "${id%.json}"; }
 
 # The code of an approval comment: the comment is the one line `/approve <64 hex digits>`. Empty otherwise.
 approval_code() {

@@ -211,6 +211,53 @@ fn keys_that_brighten_while_the_light_hardly_grows_are_no_flash() {
     assert_eq!(rule(turns(Rgb::WHITE)), None);
 }
 
+/// `color` as a board at `light` of its brightness gets it.
+fn dimmed(color: Rgb, light: f32) -> Rgb {
+    let at = |c: u8| (f32::from(c) * light).round() as u8;
+    Rgb::new(at(color.r), at(color.g), at(color.b))
+}
+
+/// Two bars take turns, and as each lights a key half its size steps down a little. At full light that step counts
+/// and holds what brightened under the area; on a dimmed board it is too small to count, and the bars alone are over.
+#[test]
+fn what_would_flash_on_a_dimmed_board_is_found_at_full_light() {
+    let key = |id, rect| KeyDef {
+        id,
+        label: String::new(),
+        rect,
+        matrix: (0, 0),
+    };
+    let board = Layout {
+        id: "bars".into(),
+        name: "Bars".into(),
+        model: "Bars".into(),
+        variant: LayoutVariant::Ansi,
+        verified: false,
+        keys: vec![
+            key(KeyId::KeyA, [0.0, 0.0, 4.25, 1.0]),
+            key(KeyId::KeyS, [1.125, 1.0, 2.0, 0.5]),
+            key(KeyId::KeyD, [0.0, 1.5, 4.25, 1.0]),
+            key(KeyId::KeyF, [1.125, 2.5, 2.0, 0.5]),
+        ],
+        size: [4.25, 3.0],
+    };
+    for light in [1.0, 0.9, 0.7] {
+        let found = play(&board, |frame, k| {
+            let second = (frame / 10) % 2 == 1;
+            let mine = second == matches!(k.id, KeyId::KeyD | KeyId::KeyF);
+            let lit = frame % 10 >= 5 && mine;
+            let color = match k.id {
+                KeyId::KeyA | KeyId::KeyD if lit => Rgb::new(150, 150, 150),
+                KeyId::KeyS | KeyId::KeyF if lit => Rgb::new(170, 170, 170),
+                KeyId::KeyS | KeyId::KeyF => Rgb::new(195, 195, 195),
+                _ => OFF,
+            };
+            dimmed(color, light)
+        });
+        assert_eq!(rule(found), Some(Rule::GeneralInTurns), "at {light}");
+    }
+}
+
 /// The older measure of the scenes stays beside WCAG's: one key, by its brightest channel.
 #[test]
 fn one_key_from_dark_to_full_is_still_refused_by_the_older_measure() {

@@ -64,8 +64,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/index-bot.yml
-    with:
-      ref: main
 
   site:
     needs: index
@@ -75,8 +73,6 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/pages.yml
-    with:
-      ref: main
 
   live:
     needs: [first, second, third, index, site]
@@ -100,5 +96,6 @@ jobs:
       - name: Say what is live and close the issue
         env:
           ID: ${{ needs.third.outputs.id || needs.second.outputs.id || needs.first.outputs.id }}
+          SHA: ${{ needs.third.outputs.sha || needs.second.outputs.sha || needs.first.outputs.sha }}
           SITE: ${{ needs.site.result }}
         run: bash .github/scripts/preset/live.sh

@@ -49,10 +49,17 @@ fn the_kinds_of_flash() {
     assert!(kinds[RED] && kinds[HUE] && !kinds[GENERAL], "{kinds:?}");
 }
 
+/// WCAG leaves out a swing whose darker state is above 0.8 of luminance. The app dims, and dimmed it is below.
+#[test]
+fn a_swing_between_two_bright_states_counts() {
+    assert_eq!(
+        blinking(Rgb::new(235, 235, 235), WHITE, 8),
+        over(&[GENERAL])
+    );
+}
+
 #[test]
 fn what_is_no_flash() {
-    // The darker state is above 0.8: white twinkling near its top.
-    assert_eq!(blinking(Rgb::new(235, 235, 235), WHITE, 8), over(&[]));
     // A step under each swing.
     assert_eq!(
         blinking(Rgb::new(0, 0, 100), Rgb::new(0, 0, 195), 8),

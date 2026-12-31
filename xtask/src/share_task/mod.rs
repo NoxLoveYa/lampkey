@@ -16,6 +16,7 @@ mod form;
 mod lookalike;
 mod preview;
 mod review;
+pub(crate) mod rules;
 #[cfg(test)]
 mod steps_tests;
 
@@ -25,6 +26,7 @@ use led_core::{preset::Preset, preset_index::sha256_hex};
 use serde_json::{Value, json};
 
 use crate::presets_task::checked_files;
+pub(crate) use flashes::flashes;
 
 const USAGE: &str = "usage: cargo xtask share check --event FILE --out DIR [--dir DIR]\n       cargo xtask share approve --issue FILE --comment FILE --repo OWNER/NAME --issue-id ID --out DIR [--dir DIR]";
 
@@ -82,7 +84,7 @@ fn options(args: &[String]) -> Result<Options, String> {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    answer(&options(args)?, flashes::flashes)
+    answer(&options(args)?, flashes)
 }
 
 /// What the workflow reads. `status` is `passed`, `refused`, `recheck` (the approval names another version) or
@@ -197,7 +199,7 @@ mod tests {
                 let path = tmp.path().join("comment.json");
                 let comment = json!({
                     "body": text, "created_at": "2026-12-30T10:00:00Z", "updated_at": "2026-12-30T10:00:00Z",
-                    "issue_url": "https://api.github.com/repos/o/r/issues/3",
+                    "issue_url": "https://api.github.com/repos/o/r/issues/3", "user": { "type": "User" },
                 });
                 fs::write(&path, comment.to_string()).unwrap();
                 Command::Approve {

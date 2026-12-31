@@ -247,7 +247,7 @@ pub enum PresetError {
     #[error("the author \"Lampkey\" is kept for the presets that come with the app")]
     ReservedAuthor,
     /// Only for sharing: see [`for_sharing`].
-    #[error("every layer is switched off or has no strength, so there is nothing to share")]
+    #[error("no layer gives any light, so there is nothing to share")]
     NothingShown,
     /// Only for sharing: see [`hidden_text`].
     #[error("the {0} holds a character that cannot be seen (U+{1:04X}): take it out")]

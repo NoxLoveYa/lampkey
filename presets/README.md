@@ -48,16 +48,16 @@ Open the menu of your look and pick **Share**. Lampkey shows what will be public
 
 You can have 3 presets waiting at a time, and the bot checks at most 10 a day for one account, 60 for everyone.
 
-The form also refuses a layer that is switched off (the app leaves those out), characters that cannot be seen, and a
-name that only looks like the name of another preset. It checks for flashing on every keyboard, with WCAG 2.3.1's
-general and red flashes besides the rule below. Those two count by area: more than 3 a second are allowed only on a
-few keys at once ([the rules](../docs/PRESETS.md#92-the-bot)).
+The form, and CI for a pull request, also refuse a layer that gives no light (the app leaves those out), a preset at
+brightness 0, characters that cannot be seen, and a name that only looks like the name of another preset. They check
+for flashing on every keyboard, with WCAG 2.3.1's general and red flashes besides the rule below. Those two count by
+area: more than 3 a second are allowed only on a few keys at once ([the rules](../docs/PRESETS.md#92-the-bot)).
 
-- **Refused:** a preset that flashes with nobody typing, or with keys pressed or held one at a time, also one that goes
-  on flashing by itself after a single press.
-- **Warned, not refused:** a preset that flashes only while someone types (fast, one key tapped 3 times a second, or
-  eight keys held at once). The bot's review says how much, and the person who looks at it decides. Slower or dimmer
-  changes would take the warning away, if you want to make them.
+- **Refused:** a preset that flashes with nobody typing, or from one press or one held key on a board at rest, also one
+  that goes on flashing by itself after that press, and one with a layer that flashes on its own.
+- **Warned, not refused:** a preset that flashes only while someone types (keys one after another, fast, one key tapped
+  3 times a second, or eight keys held at once). The review says how much, and the person who looks at it decides.
+  Slower or dimmer changes would take the warning away, if you want to make them.
 
 ### With a pull request
 
@@ -67,11 +67,13 @@ few keys at once ([the rules](../docs/PRESETS.md#92-the-bot)).
 4. CI checks the file and tells you what to fix. A maintainer reads it and merges.
 5. After the merge, a bot refreshes `index.json`. The app shows the preset within an hour.
 
-Check it yourself before you push, from the repository root:
+Check it yourself before you push, from the repository root, with your file committed or not:
 
 ```
-cargo xtask presets check
+cargo xtask presets check --base origin/main
 ```
+
+Without `--base` it does not check for flashing.
 
 ## 4. Rules
 
@@ -80,7 +82,7 @@ cargo xtask presets check
   a pull request you agree that your preset is released under CC0 and that you have the right to do
   so. Do not submit work of others. `author` is shown in the app; leave it out to show none.
 - **Author.** `Lampkey`, however it is written, is for the presets that come with the app.
-- **No copies.** The same lighting under another name is refused by the form.
+- **No copies.** The same lighting under another name is refused.
 - **Flashing.** No key may flash more than 3 times a second (it can trigger seizures).
 - **Size.** A file is at most 64 KiB (a typical preset is 0.5 to 3 KiB).
 - **Names.** `name` is 1 to 64 characters, unique in this folder (ignoring case).
@@ -119,8 +121,11 @@ With the form, the bot writes the reason in the issue. For a pull request, CI pr
 | `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Lampkey's own presets only: add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
 | `the author "Lampkey" is kept for the presets that come with the app` | Put your own name in `meta.author`, or remove it. |
 | `It flashes a key more than 3 times a second` | Lower the speed, or use colours closer to each other in brightness. |
-| `It flashes, which can trigger seizures` | (The form, refused.) The message says what flashes, when and about how often. Slow it down, bring its colours closer in brightness (saturated red counts on its own), or take out the layer that flickers. |
-| `Flashes while typing.` | (The form, a warning.) Nothing to fix: the preset passed and the owner decides. The same changes would take it away. |
+| `It flashes, which can trigger seizures` | (Refused.) The message says what flashes, when and about how often. Slow it down, bring its colours closer in brightness (saturated red counts on its own), or take out the layer that flickers. |
+| `Layer N on its own, at full brightness and strength, does not pass` | Change that layer the same way: its strength and brightness in your preset do not count for this. |
+| `Flashes while typing.` | (A warning.) Nothing to fix: the preset passed and a person decides. The same changes would take it away. |
+| `Layer N gives no light`, `The brightness of the preset is 0` | Switch the layer on, raise its strength or brightness, or delete it; raise `brightness` of the preset. |
+| `Another preset is called that, or what reads like it` | Choose another `name`. |
 | `The same lighting is already in Presets` | Change the look itself, not only its name. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
 | `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |

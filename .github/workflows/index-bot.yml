@@ -1,8 +1,9 @@
 name: index-bot
 
 # Rebuilds presets/index.json and switches/index.json after a merge that changed what an index is made of:
-# the files, the effects that draw the preset thumbnails, the layouts, or the code that reads them. Each try
-# (index-once.yml) is bound to one commit; when main went on, the next one starts over from the new main.
+# the files, the effects that draw the preset thumbnails, the layouts, or the code that reads them. It builds from
+# main as it is and writes to main only, also when started by hand. Each try (index-once.yml) is bound to one commit;
+# when main went on, the next one starts over from the new main.
 on:
   push:
     branches: [main]
@@ -21,11 +22,6 @@ on:
   workflow_dispatch:
   # preset-release.yml: its own push of a preset starts no workflow.
   workflow_call:
-    inputs:
-      ref:
-        description: The commit or branch to build the index from
-        type: string
-        required: true
 
 permissions: {}
 
@@ -41,7 +37,6 @@ jobs:
     permissions:
       contents: write
     with:
-      ref: ${{ inputs.ref || github.sha }}
       try: 1
 
   second:
@@ -51,7 +46,6 @@ jobs:
     permissions:
       contents: write
     with:
-      ref: main
       try: 2
 
   third:
@@ -61,7 +55,6 @@ jobs:
     permissions:
       contents: write
     with:
-      ref: main
       try: 3
 
   gave-up:

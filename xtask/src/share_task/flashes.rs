@@ -1,9 +1,15 @@
 //! A shared preset is held to WCAG 2.3.1 before anyone is asked to approve it: a stranger's preset must not flash a
 //! keyboard in a way that can trigger seizures. It is played as `effects::flash` does, on every layout the app ships
-//! and the preset's own, with its painted keys and masks placed as the app places them. One that flashes with no fast
-//! typing is refused; one that does only while someone types gets a warning in the review, and the owner decides.
+//! and the preset's own, with its painted keys and masks placed as the app places them. One that flashes with nobody
+//! typing, or from one key on a board at rest, is refused; one that needs more typing for it gets a warning in the
+//! review, and the owner decides.
+//!
+//! Each layer is also played on its own, at full brightness and strength: it can be taken out of the preset.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 use effects::flash::{Flash, Hands, MOST, Rule, Scope, Verdict, check};
 use led_core::{
@@ -14,6 +20,15 @@ use led_core::{
 
 /// How long one preset may be played: four cores of a GitHub runner play the shipped ones in seconds.
 const LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// The layouts that stand for all, for a layer on its own: a full-size board, a 60 % one, one with a split space bar
+/// and a small pad.
+const FEW: [&str; 4] = [
+    REFERENCE_LAYOUT,
+    "wooting/60he-ansi",
+    "wooting/60he-v2-ansi-split",
+    "wooting/uwu-ansi",
+];
 
 /// The ids of the layouts the app ships, those of every brand.
 fn shipped() -> impl Iterator<Item = String> {
@@ -62,9 +77,43 @@ fn stages(preset: &Preset) -> Vec<(Layout, Vec<Layer>)> {
         .collect()
 }
 
+/// Layer `index` of `preset` alone at full brightness and strength, on its own layout and [`FEW`].
+fn alone(preset: &Preset, index: usize) -> Vec<(Layout, Vec<Layer>)> {
+    let own = preset.layout.as_ref().map(|l| l.id.as_str());
+    own.into_iter()
+        .chain(FEW)
+        .filter_map(brands::layout)
+        .map(|layout| {
+            let layer = Layer {
+                opacity: 1.0,
+                brightness: 1.0,
+                ..placed(preset, &layout).swap_remove(index)
+            };
+            (layout, vec![layer])
+        })
+        .collect()
+}
+
 /// `Err` says why `preset` does not pass; `Some` is the warning its review carries, in Markdown.
 pub fn flashes(preset: &Preset) -> Result<Option<String>, String> {
-    said(check(&stages(preset), Scope::SHARED, LIMIT))
+    let end = Instant::now() + LIMIT;
+    let left = || end.saturating_duration_since(Instant::now());
+    let warning = said(check(&stages(preset), Scope::SHARED, left()))?;
+    // Nobody typing: no key is pressed on a layer alone.
+    let idle = Scope {
+        typing: 0,
+        ..Scope::SHARED
+    };
+    for index in 0..preset.layers.len() {
+        said(check(&alone(preset, index), idle, left())).map_err(|why| {
+            format!(
+                "Layer {} on its own, at full brightness and strength, does not pass: a layer can be taken out of a \
+                 preset. {why}",
+                index + 1
+            )
+        })?;
+    }
+    Ok(warning)
 }
 
 fn said(verdict: Verdict) -> Result<Option<String>, String> {
@@ -99,6 +148,7 @@ fn warning(flash: &Flash) -> String {
         ..
     } = flash;
     let when = match hands {
+        Hands::InTurn => "When someone presses one key after another, seconds apart",
         Hands::Tapping => "When someone taps one key 3 times a second",
         Hands::Holding => "When someone holds a key down right after typing",
         Hands::Palm => "When someone holds eight keys down at once",
@@ -140,9 +190,9 @@ fn warning(flash: &Flash) -> String {
         _ => " That can trigger seizures in people with photosensitive epilepsy.",
     };
     format!(
-        "**Flashes while typing.** {when}, {what}.{risk} It does not flash when nobody types, or when keys are \
-         pressed one at a time. (The worst found, on `{layout}`.)\n\nFor the author: slower or dimmer changes would \
-         take it away. This is optional."
+        "**Flashes while typing.** {when}, {what}.{risk} It does not flash when nobody types, or from one key pressed \
+         or held on a board at rest. (The worst found, on `{layout}`.)\n\nFor the author: slower or dimmer changes \
+         would take it away. This is optional."
     )
 }
 /// What the author of the preset is told: what flashes, when, how often, and what helps.
@@ -159,7 +209,7 @@ fn in_words(flash: &Flash) -> String {
     let key = flash.key.as_deref().unwrap_or_default();
     let when = match flash.hands {
         Hands::Off => "with nobody typing",
-        _ => "with no fast typing, from keys pressed or held one at a time",
+        _ => "from one key pressed or held on a board at rest",
     };
     let area = |colour: &str| {
         format!(
@@ -238,6 +288,33 @@ mod tests {
                 .unwrap()
                 .contains(&KeyId::SpaceRight)
         );
+    }
+
+    #[test]
+    fn what_several_presses_build_up_warns_and_dimming_adds_no_flash_of_its_own() {
+        let shipped = |name: &str| {
+            let (_, text) = led_core::preset::builtin()
+                .into_iter()
+                .find(|(id, _)| id.to_string() == format!("profile/{name}"))
+                .unwrap();
+            flashes(&preset(text))
+        };
+        let warning = shipped("constellation-city").unwrap().unwrap();
+        assert!(warning.contains("seconds apart"), "{warning}");
+        assert_eq!(shipped("rain-on-the-platform"), Ok(None));
+    }
+
+    /// So dim in the preset that it passes there, and a strobe for whoever takes the layer out of it.
+    #[test]
+    fn a_layer_is_also_checked_on_its_own_at_full_light() {
+        let dim = preset(
+            r##"{"schema":2,"kind":"effect","name":"Faint","brightness":1.0,"layers":[{"brightness":0.1,"effect":
+                {"type":"spectrum","speed":4,"colors":["#000000","#ffffff","#000000","#ffffff","#000000","#ffffff",
+                "#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000","#ffffff","#000000",
+                "#ffffff"]}}]}"##,
+        );
+        let why = flashes(&dim).unwrap_err();
+        assert!(why.starts_with("Layer 1 on its own"), "{why}");
     }
 
     #[test]
