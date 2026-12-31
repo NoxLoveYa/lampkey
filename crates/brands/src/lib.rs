@@ -8,27 +8,52 @@ use led_core::{Layout, provider::ProviderFactory};
 use packed::PackedLayouts;
 pub use packed::files;
 
-macro_rules! brands {
-    ($($folder:literal => $provider:ident),+ $(,)?) => {
-        /// Every brand, in the order they are registered.
-        pub static BRANDS: &[Brand] = &[$(Brand {
+macro_rules! brand {
+    ($folder:literal, $provider:ident) => {
+        Brand {
             id: $folder,
             factory: $provider::factory(),
             layouts: {
                 static LAYOUTS: PackedLayouts = PackedLayouts::new($folder);
                 &LAYOUTS
             },
-        }),+];
-
-        /// The crate of each of [`BRANDS`], in the same order, as it is named in code: `provider_wooting`. For the
-        /// contract test, which looks for a provider folder that is not registered.
-        pub static CRATES: &[&str] = &[$(stringify!($provider)),+];
+        }
     };
 }
 
-// layout folder => provider crate
+macro_rules! brands {
+    (
+        $($folder:literal => $provider:ident,)+
+        untested: $($new_folder:literal => $new:ident,)*
+    ) => {
+        /// Every brand of this build, in the order they are registered.
+        pub static BRANDS: &[Brand] = &[
+            $(brand!($folder, $provider),)+
+            $(#[cfg(feature = "untested-boards")] brand!($new_folder, $new),)*
+        ];
+
+        /// The crate of each of [`BRANDS`], in the same order, as it is named in code: `provider_wooting`. For the
+        /// contract test, which looks for a provider folder that is not registered.
+        pub static CRATES: &[&str] = &[
+            $(stringify!($provider),)+
+            $(#[cfg(feature = "untested-boards")] stringify!($new),)*
+        ];
+
+        /// The registered brands that this build leaves out, as (layouts folder, crate, factory), for the contract
+        /// test.
+        pub static LEFT_OUT: &[(&str, &str, &dyn ProviderFactory)] = &[
+            $(#[cfg(not(feature = "untested-boards"))] ($new_folder, stringify!($new), $new::factory()),)*
+        ];
+    };
+}
+
+// layout folder => provider crate. Below `untested:` are the brands of which no board has been tried on real hardware:
+// only a build with the feature `untested-boards` has them, which no release is. With the first board of one that was
+// tried, move its line up.
 brands! {
     "wooting" => provider_wooting,
+    untested:
+    "akko" => provider_akko,
 }
 
 /// The layout with this id, of the brand its folder names, or a generic grid; `None` when no build knows it.

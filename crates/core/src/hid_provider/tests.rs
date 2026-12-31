@@ -138,6 +138,7 @@ fn stand_in() -> StandIn<Board> {
             firmware: FIRMWARE + 1,
             ..with_effect(5)
         },
+        other: with_effect(7),
         take,
         sets_mode: |_| false,
     }

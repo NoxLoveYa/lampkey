@@ -50,12 +50,8 @@ impl HidBrand for Acme {
                 "Lampkey doesn't know this keyboard's firmware".into(),
             ));
         }
-        let mut effect = port.ask(&packet::read_effect(), &|a| a[1] == packet::READ_EFFECT)?[2];
-        // Ours, which the board saved: a crash, a power cut or an unplug left it.
-        if effect == packet::LIVE {
-            effect = DEFAULT;
-        }
-        Ok(Greeting::Known(Model {
+        let effect = port.ask(&packet::read_effect(), &|a| a[1] == packet::READ_EFFECT)?[2];
+        let mut model = Model {
             slug: "p6",
             name: "Acme P6",
             layout: "acme/p6-ansi",
@@ -63,7 +59,17 @@ impl HidBrand for Acme {
             matrix: (packet::ROWS, packet::COLUMNS),
             max_fps: 30,
             board: effect,
-        }))
+        };
+        if effect != packet::LIVE {
+            return Ok(Greeting::Known(model));
+        }
+        // Ours, which the board saved: a crash, a power cut or an unplug left it.
+        model.board = DEFAULT;
+        Ok(Greeting::InOurMode {
+            model,
+            // It was read before in this run: that effect, not the default.
+            own_light_from: |effect, before| *effect = before,
+        })
     }
 
     /// The effect that shows our colours. The board saves it, so it is never sent with a frame.

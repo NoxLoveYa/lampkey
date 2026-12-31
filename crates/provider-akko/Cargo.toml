@@ -1,0 +1,19 @@
+[package]
+name = "provider-akko"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+# The models nobody has tried on real hardware, with their USB ids. No release has it (docs/ARCHITECTURE.md).
+untested-boards = []
+
+[dependencies]
+led-core.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+led-core = { workspace = true, features = ["testing"] }

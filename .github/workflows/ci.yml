@@ -30,11 +30,18 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
+      # The boards nobody has tried on real hardware are in no release (`untested-boards`), and are held to the same
+      # rules all the same.
+      - run: cargo clippy --workspace --all-targets --features brands/untested-boards --locked -- -D warnings
+      - run: cargo test -p brands --features untested-boards --locked --no-fail-fast
       # Alone, so `catalog/download` stays off: the daemon's code path must never build `Http`. (`cargo tree` and
       # the daemon's `no_network` test only read the dependency graph; this compiles it.)
       - run: cargo check -p daemon --all-targets --locked
       # The app alone: the installer's step builds its own window.
       - run: cargo build --release --locked -p lampkey
+      - name: No untried keyboard
+        shell: pwsh
+        run: ./scripts/untested-boards.ps1 -Exe target/release/lampkey.exe
       # rust-cache keeps the installed tool, so only the first run builds it.
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - name: THIRD-PARTY.md is up to date

@@ -7,10 +7,16 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+# The boards nobody has tried on real hardware: their brands, ids and layout files. For testing one
+# (`cargo run -p brands --features untested-boards --example hw`); never in a release.
+untested-boards = ["provider-akko/untested-boards"]
+
 [dependencies]
 led-core.workspace = true
 # One line per brand; the other line is in src/lib.rs.
 provider-wooting.workspace = true
+provider-akko.workspace = true
 # Unpacks the layout files; in the program already, with this backend, for `catalog`'s `zip`.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 

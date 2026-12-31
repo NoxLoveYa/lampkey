@@ -18,6 +18,7 @@ daemon = { path = "crates/daemon" }
 gui = { path = "crates/gui" }
 window = { path = "crates/window" }
 provider-wooting = { path = "crates/provider-wooting" }
+provider-akko = { path = "crates/provider-akko" }
 brands = { path = "crates/brands" }
 catalog = { path = "crates/catalog" }
 effects = { path = "crates/effects" }

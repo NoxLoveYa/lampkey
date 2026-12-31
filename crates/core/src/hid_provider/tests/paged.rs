@@ -7,8 +7,9 @@ use super::*;
 
 const ID: (u16, u16) = (0x1234, 0x0080);
 const BOARDS: &[AppId] = &[AppId { usb: ID, model: ID }];
-/// What the board calls its model, and the only firmware of it that the brand knows.
+/// What the board calls its model, the same of a second one, and the only firmware of them that the brand knows.
 const MODEL: u16 = 1234;
+const BIGGER: u16 = 1235;
 const FIRMWARE: u8 = 7;
 
 const INFO: u8 = 0x81;
@@ -61,6 +62,14 @@ fn set(link: &mut dyn HidLink, effect: Effect) -> io::Result<()> {
     link.send(&report(&head, &[]))
 }
 
+/// A question. Until the board has answered, the report holds it, or what was answered before.
+fn ask(port: &mut dyn HidPort, command: u8, takes_the_question: bool) -> io::Result<Vec<u8>> {
+    let question = report(&[command], &[]);
+    port.ask(&question, &|a| {
+        a[1] == command && (takes_the_question || a[1..] != question[1..])
+    })
+}
+
 /// The sample brand, with the mistakes a test gives it.
 #[derive(Clone, Copy, Default)]
 struct Paged {
@@ -68,6 +77,10 @@ struct Paged {
     sets_mode_once_a_board: bool,
     forgets_pages_on_restore: bool,
     restores_only_after_a_frame: bool,
+    takes_the_question: bool,
+    reads_effect_first: bool,
+    says_known_in_our_mode: bool,
+    says_in_our_mode_always: bool,
 }
 
 /// What it keeps of a board.
@@ -99,21 +112,37 @@ impl HidBrand for Paged {
     }
 
     fn greet(&self, _: &HidBoard, port: &mut dyn HidPort) -> io::Result<Greeting<Own>> {
-        let info = port.ask(&report(&[INFO], &[]), &|a| a[1] == INFO)?;
-        if (u16::from_le_bytes([info[2], info[3]]), info[4]) != (MODEL, FIRMWARE) {
+        let takes = self.takes_the_question;
+        let early = match self.reads_effect_first {
+            true => Some(ask(port, READ_EFFECT, takes)?),
+            false => None,
+        };
+        let info = ask(port, INFO, false)?;
+        let number = u16::from_le_bytes([info[2], info[3]]);
+        let slug = match number {
+            MODEL => "p32",
+            BIGGER => "p64",
+            _ => "",
+        };
+        if slug.is_empty() || info[4] != FIRMWARE {
             return Ok(Greeting::Refused(
                 "Lampkey doesn't know this keyboard's firmware".into(),
             ));
         }
-        let answer = port.ask(&report(&[READ_EFFECT], &[]), &|a| a[1] == READ_EFFECT)?;
+        // Asked after something else, so what an earlier question of it left in the report is gone.
+        let answer = match early {
+            Some(answer) => answer,
+            None => ask(port, READ_EFFECT, takes)?,
+        };
         let mut effect = Effect::default();
         effect.copy_from_slice(&answer[2..9]);
-        // Ours, which the board saved: a crash, a power cut or an unplug left it. What it had before is lost.
-        if effect == LIVE {
+        // Ours, which the board saved: a crash, a power cut or an unplug left it.
+        let in_our_mode = effect == LIVE;
+        if in_our_mode {
             effect = DEFAULT;
         }
-        Ok(Greeting::Known(Model {
-            slug: "p32",
+        let model = Model {
+            slug,
             name: "Acme P32",
             layout: "acme/p32-ansi",
             status: LayoutStatus::Exact,
@@ -124,7 +153,16 @@ impl HidBrand for Paged {
                 sent: [None; PAGES],
                 on: false,
             },
-        }))
+        };
+        let says_so = in_our_mode && !self.says_known_in_our_mode;
+        Ok(if says_so || self.says_in_our_mode_always {
+            Greeting::InOurMode {
+                model,
+                own_light_from: |now, before| now.effect = before.effect,
+            }
+        } else {
+            Greeting::Known(model)
+        })
     }
 
     fn start(&self, own: &mut Own, link: &mut dyn HidLink) -> io::Result<()> {
@@ -187,6 +225,7 @@ impl HidBrand for Paged {
 /// The sample keyboard: the effect it has, and the memory of the live one.
 #[derive(Clone, Debug, PartialEq)]
 struct Board {
+    model: u16,
     firmware: u8,
     effect: Effect,
     live: [[u8; DATA]; PAGES],
@@ -202,7 +241,7 @@ fn take(board: &mut Board, report: &[u8]) -> Option<Vec<u8>> {
     let mut answer = vec![0, body[0]];
     match body[0] {
         INFO => {
-            answer.extend(MODEL.to_le_bytes());
+            answer.extend(board.model.to_le_bytes());
             answer.push(board.firmware);
         }
         READ_EFFECT => answer.extend(board.effect),
@@ -223,6 +262,7 @@ fn take(board: &mut Board, report: &[u8]) -> Option<Vec<u8>> {
 
 fn with_effect(effect: Effect) -> Board {
     Board {
+        model: MODEL,
         firmware: FIRMWARE,
         effect,
         live: [[0; DATA]; PAGES],
@@ -237,6 +277,7 @@ fn stand_in() -> StandIn<Board> {
             firmware: FIRMWARE + 1,
             ..own.clone()
         },
+        other: with_effect([6, 1, 4, 0, 1, 2, 3]),
         known: own,
         take,
         sets_mode: |report| report[1] == SET_EFFECT,
@@ -289,6 +330,46 @@ fn a_brand_that_restores_only_after_a_frame_fails_the_rules() {
 }
 
 #[test]
+#[should_panic(expected = "after a start that no frame followed")]
+fn a_brand_that_takes_its_own_question_as_the_answer_fails_the_rules() {
+    let brand = Paged {
+        takes_the_question: true,
+        ..Paged::default()
+    };
+    hid_rules(move || brand, &stand_in());
+}
+
+#[test]
+#[should_panic(expected = "after an older answer was in its feature report")]
+fn a_brand_that_reads_the_light_before_asking_anything_else_fails_the_rules() {
+    let brand = Paged {
+        reads_effect_first: true,
+        ..Paged::default()
+    };
+    hid_rules(move || brand, &stand_in());
+}
+
+#[test]
+#[should_panic(expected = "says InOurMode, and takes its own light from before")]
+fn a_brand_that_does_not_say_that_it_found_our_mode_fails_the_rules() {
+    let brand = Paged {
+        says_known_in_our_mode: true,
+        ..Paged::default()
+    };
+    hid_rules(move || brand, &stand_in());
+}
+
+#[test]
+#[should_panic(expected = "chosen while it was away")]
+fn a_brand_that_says_it_found_our_mode_in_any_light_fails_the_rules() {
+    let brand = Paged {
+        says_in_our_mode_always: true,
+        ..Paged::default()
+    };
+    hid_rules(move || brand, &stand_in());
+}
+
+#[test]
 fn the_start_has_a_turn_of_its_own_before_the_first_frame_and_after_a_restore() {
     let bus = StandBus::leak(take);
     bus.plug("a", ID, stand_in().known);
@@ -327,4 +408,40 @@ fn a_board_found_in_our_mode_gets_its_default_back() {
     p.write_frame(&id, &layout, &frame).unwrap();
     p.release();
     assert_eq!(bus.board("a").effect, DEFAULT);
+}
+
+#[test]
+fn a_replugged_board_gets_its_own_light_back_and_another_model_does_not() {
+    // Also where the bus does not tell the plug-ins apart, and the board has to be seen gone.
+    for timed in [true, false] {
+        let bus = StandBus::leak(take);
+        if !timed {
+            bus.untimed();
+        }
+        let own = stand_in().known;
+        bus.plug("a", ID, own.clone());
+        let mut p = HidProvider::new("acme", "Acme", Paged::default(), bus);
+        let layout = Layout::generic_grid(MATRIX.0, MATRIX.1);
+        let frame = vec![Rgb::WHITE; layout.keys.len()];
+        let id = p.devices().unwrap().remove(0).id;
+        p.write_frame(&id, &layout, &frame).unwrap();
+        bus.unplug("a");
+        p.devices().unwrap();
+        bus.plug("a", ID, with_effect(LIVE));
+        p.devices().unwrap();
+        p.release();
+        assert_eq!(bus.board("a").effect, own.effect, "timed: {timed}");
+
+        bus.unplug("a");
+        p.devices().unwrap();
+        let bigger = Board {
+            model: BIGGER,
+            ..with_effect(LIVE)
+        };
+        bus.plug("a", ID, bigger);
+        let id = p.devices().unwrap().remove(0).id;
+        p.write_frame(&id, &layout, &frame).unwrap();
+        p.release();
+        assert_eq!(bus.board("a").effect, DEFAULT, "timed: {timed}");
+    }
 }

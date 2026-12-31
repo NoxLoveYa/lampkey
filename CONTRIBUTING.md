@@ -27,8 +27,11 @@ Quit a running Lampkey first (tray icon, Quit): only one runs at a time. The des
 cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
+cargo clippy --workspace --all-targets --features brands/untested-boards --locked -- -D warnings
+cargo test -p brands --features untested-boards --locked --no-fail-fast
 cargo check -p daemon --all-targets --locked
 cargo build --release --locked -p lampkey
+./scripts/untested-boards.ps1 -Exe target/release/lampkey.exe
 ./scripts/third-party.ps1 -Check
 ```
 
@@ -49,7 +52,9 @@ A brand is one crate and its layout files, `crates/provider-<brand>`, and a few 
 - **Over HID, with no DLL.** You write the reports. Lampkey opens the board, keeps the time limits and the safety rules, and gives the board its own light back.
 - **With a vendor DLL.** You call the vendor's library. The app downloads it for the user, from an entry in the catalog.
 
-[docs/ADDING-A-BRAND.md](docs/ADDING-A-BRAND.md) has both, with a full sample. A brand must have been tried on a real board to be merged.
+[docs/ADDING-A-BRAND.md](docs/ADDING-A-BRAND.md) has both, with a full sample.
+
+**A board nobody has tried is in no release.** Its crate can be merged behind the cargo feature `untested-boards` (see [Untried boards](docs/ADDING-A-BRAND.md#untried-boards)). Without a board, ask in the issue for someone who has one.
 
 ## Licence
 
