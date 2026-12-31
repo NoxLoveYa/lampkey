@@ -9,7 +9,7 @@ use std::{
     sync::Mutex,
 };
 
-use brands::{BRANDS, Brand, CRATES};
+use brands::{BRANDS, Brand, CRATES, LEFT_OUT};
 use led_core::{
     Layout, ProviderError,
     hid::{HidAsking, HidBoard, HidBus, LightHid},
@@ -54,7 +54,12 @@ fn folder(name: &str) -> String {
 
 #[test]
 fn every_provider_folder_is_a_registered_brand() {
-    let registered: BTreeSet<String> = CRATES.iter().map(|name| folder(name)).collect();
+    let left_out = LEFT_OUT.iter().map(|(_, name, _)| name);
+    let registered: BTreeSet<String> = CRATES
+        .iter()
+        .chain(left_out)
+        .map(|name| folder(name))
+        .collect();
     let problems = entries(&crates_dir())
         .iter()
         .filter(|path| path.is_dir())
@@ -64,10 +69,34 @@ fn every_provider_folder_is_a_registered_brand() {
             let name = dir.replace('-', "_");
             format!(
                 "crates/{dir} is not registered. Add `\"<its layouts folder>\" => {name},` to `brands!` in \
-                 crates/brands/src/lib.rs, and the crate to [dependencies] in crates/brands/Cargo.toml."
+                 crates/brands/src/lib.rs (below `untested:` while no board of it was tried on real hardware), and \
+                 the crate to [dependencies] in crates/brands/Cargo.toml."
             )
         })
         .collect();
+    keeps(problems);
+}
+
+/// A build without `untested-boards`, as a release is, has nothing of a brand that is below `untested:`.
+#[test]
+fn a_brand_left_out_has_nothing_in_this_build() {
+    let mut problems = Vec::new();
+    for &(id, name, factory) in LEFT_OUT {
+        if !factory.usb_matches().is_empty() {
+            problems.push(format!(
+                "{id}: it is below `untested:` in crates/brands/src/lib.rs, yet its crate has USB ids without the \
+                 feature `untested-boards`, so a board of it was tried: move its line above `untested:`. If not, \
+                 gate the model with that feature."
+            ));
+        }
+        if !brands::files(id).is_empty() {
+            problems.push(format!(
+                "{id}: this build leaves the brand out and still packs its layout files. Those of boards nobody has \
+                 tried go in crates/{}/layouts-untested/{id}/.",
+                folder(name)
+            ));
+        }
+    }
     keeps(problems);
 }
 
@@ -135,10 +164,10 @@ fn every_usb_id_starts_one_brand_at_most() {
     keeps(problems);
 }
 
-/// What is wrong with one layout file of `brand`, whose files belong in `home`.
-fn check_layout(brand: &Brand, home: &Path, file: &Path) -> Result<(), String> {
+/// What is wrong with one layout file of `brand`, whose files belong in one of `homes`.
+fn check_layout(brand: &Brand, homes: &[PathBuf], file: &Path) -> Result<(), String> {
     let folder = brand.id;
-    if file.parent() != Some(home) {
+    if !homes.iter().any(|home| file.parent() == Some(home)) {
         return Err(format!(
             "The program does not read it there. The layout files of this brand go in layouts/{folder}/, the \
              folder it has in `brands!`."
@@ -194,23 +223,32 @@ fn check_layout(brand: &Brand, home: &Path, file: &Path) -> Result<(), String> {
 
 #[test]
 fn every_layout_file_is_right() {
+    // As crates/brands/build.rs packs them.
+    let mut roots = vec!["layouts"];
+    if cfg!(feature = "untested-boards") {
+        roots.push("layouts-untested");
+    }
     let mut problems = Vec::new();
     for (brand, name) in BRANDS.iter().zip(CRATES) {
         let dir = folder(name);
-        let layouts = crates_dir().join(&dir).join("layouts");
-        let home = layouts.join(brand.id);
-        let files = json_files(&layouts);
-        if !files.iter().any(|file| file.parent() == Some(&home)) {
+        let provider = crates_dir().join(&dir);
+        let layouts: Vec<PathBuf> = roots.iter().map(|root| provider.join(root)).collect();
+        let homes: Vec<PathBuf> = layouts.iter().map(|path| path.join(brand.id)).collect();
+        let files: Vec<PathBuf> = layouts.iter().flat_map(|path| json_files(path)).collect();
+        if !homes
+            .iter()
+            .any(|home| files.iter().any(|file| file.parent() == Some(home)))
+        {
             problems.push(format!(
                 "{id}: no layout file. A brand has at least one: crates/{dir}/layouts/{id}/<model>-<variant>.json.",
                 id = brand.id
             ));
         }
         for file in files {
-            if let Err(wrong) = check_layout(brand, &home, &file) {
-                let below = file.strip_prefix(&layouts).unwrap_or(&file);
+            if let Err(wrong) = check_layout(brand, &homes, &file) {
+                let below = file.strip_prefix(&provider).unwrap_or(&file);
                 let below = below.to_string_lossy().replace('\\', "/");
-                problems.push(format!("crates/{dir}/layouts/{below}: {wrong}"));
+                problems.push(format!("crates/{dir}/{below}: {wrong}"));
             }
         }
     }

@@ -13,7 +13,10 @@
 //!    sleep, in a turn of its own: never before there is a frame to show.
 //! 6. A board that was started or sent light gets its own back on restore, on quit and when the provider is dropped,
 //!    and no other board is written then. What `greet` read is kept for as long as the board stays plugged in, also
-//!    over a failure, so that our own colours are never taken for its light.
+//!    over a failure, so that our own colours are never taken for its light. It is kept over a replug too, as long as
+//!    the process runs, for a board that `greet` then finds in our mode ([`Greeting::InOurMode`]): the same
+//!    [`BoardId`](crate::hid::BoardId) and the same model. One that was unplugged while it was owed its light is owed
+//!    it still.
 //!
 //! `led_core::testing::hid_rules` checks a brand's code against them.
 
@@ -48,8 +51,8 @@ pub trait HidBrand: Send + 'static {
     /// from what it shows: after a crash, or a quit that left the light on, it still shows ours.
     ///
     /// A board that saves what `start` sets cannot tell: after a crash, a kill, a power cut or an unplug while it was
-    /// lit, it says that our mode is its own. A `greet` that reads exactly what `start` sets has found that, and
-    /// should keep the board's default for `restore` instead.
+    /// lit, it says that our mode is its own. A `greet` that reads exactly what `start` sets has found that: it keeps
+    /// the board's default for `restore` instead and says [`Greeting::InOurMode`].
     fn greet(&self, board: &HidBoard, port: &mut dyn HidPort) -> io::Result<Greeting<Self::Board>>;
 
     /// Readies a board for frames, where they need that: a mode of light that is set once, not with every frame, as a
@@ -75,7 +78,8 @@ pub trait HidBrand: Send + 'static {
         frame: &[Rgb],
     ) -> io::Result<()>;
 
-    /// Puts the board's own light back, as `greet` read it, whatever `start` and `show` got to do.
+    /// Puts the board's own light back, as `greet` read it, whatever `start` and `show` got to do: also on a link
+    /// where neither ran, for a board that was unplugged while lit.
     fn restore(&self, board: &mut Self::Board, link: &mut dyn HidLink) -> io::Result<()>;
 }
 
@@ -83,6 +87,14 @@ pub trait HidBrand: Send + 'static {
 pub enum Greeting<B> {
     /// A model and a firmware that the brand knows: it may be sent light.
     Known(Model<B>),
+    /// A known board that shows the mode [`HidBrand::start`] sets, and saved it: its own light cannot be read, and
+    /// `model.board` has the board's default in its place. Only for a board that saves that mode.
+    InOurMode {
+        model: Model<B>,
+        /// Called if this board was greeted before by this process, with `now` as `model.board` and `before` as
+        /// kept of it then: takes its own light from `before`. Nothing else of `before` is for this link.
+        own_light_from: fn(now: &mut B, before: B),
+    },
     /// Anything else, with what Lampkey does not know. The window shows it and ends it with ", so it leaves it
     /// alone.": "Lampkey doesn't know this keyboard's firmware".
     Refused(String),
@@ -119,6 +131,8 @@ struct Seat<B> {
     refused: Option<String>,
     /// It was started or sent light and has not got its own back.
     changed: bool,
+    /// `model` and `changed` as they were when it was unplugged, until it is greeted again.
+    before: Option<(Model<B>, bool)>,
 }
 
 impl<B> Seat<B> {
@@ -132,16 +146,42 @@ impl<B> Seat<B> {
             model: None,
             refused: None,
             changed: false,
+            before: None,
         }
     }
 
-    /// Plugged in again: nothing of before holds but the number.
+    /// Plugged in again: nothing of before holds but the number, and what was read of it, for a greeting that finds
+    /// it in our mode.
     fn start_over(&mut self, at: HidBoard) {
         let number = self.number;
+        let changed = self.changed;
+        let read = self.model.take().map(|model| (model, changed));
+        let before = read.or_else(|| self.before.take());
         *self = Self {
             number,
+            before,
             ..Self::new(at)
         };
+    }
+
+    /// Takes in what a greeting read. What was read before the first write is the board's own light, and nothing read
+    /// while it is owed that replaces it. A board found in our mode has lost it, so what was read of the same model
+    /// earlier stands for it, and the board is owed it as it was when it left.
+    fn read(&mut self, mut model: Model<B>, own_light_from: Option<fn(&mut B, B)>) {
+        if self.changed {
+            return;
+        }
+        let kept = self.model.take().map(|model| (model, false));
+        let before = kept.or_else(|| self.before.take());
+        self.before = None;
+        if let Some(own_light_from) = own_light_from
+            && let Some((before, owed)) = before
+            && before.slug == model.slug
+        {
+            own_light_from(&mut model.board, before.board);
+            self.changed = owed;
+        }
+        self.model = Some(model);
     }
 
     /// Its interface is gone. Where the system does not say when a board arrived, that is the one sign of a replug;
@@ -274,19 +314,22 @@ impl<H: HidBrand> HidProvider<H> {
         let mut asking = self.bus.open(hid, at)?;
         let greeting = asking.ask(|port| self.brand.greet(at, port))?;
         let seat = &mut self.seats[i];
-        match greeting {
-            Greeting::Known(model) => {
-                // What was read before the first write is its own light; what it says now may be ours.
-                if !seat.changed {
-                    seat.model = Some(model);
-                }
-                seat.light = Some(asking.known());
-                seat.started = false;
-            }
+        let known = match greeting {
+            Greeting::Known(model) => Some((model, None)),
+            Greeting::InOurMode {
+                model,
+                own_light_from,
+            } => Some((model, Some(own_light_from))),
             Greeting::Refused(why) => {
                 log::info!("{}: a keyboard is left alone: {why}", self.id);
                 seat.refused = Some(why);
+                None
             }
+        };
+        if let Some((model, own_light_from)) = known {
+            seat.read(model, own_light_from);
+            seat.light = Some(asking.known());
+            seat.started = false;
         }
         self.number(i);
         Ok(())
