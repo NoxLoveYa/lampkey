@@ -142,7 +142,11 @@ fn areas_that_take_turns_are_counted_together() {
         play(&board, |frame, key| {
             // Six slots of 10 frames a second, lit for the first 5 of each, the blocks in turn.
             let lit = frame % 10 >= 5;
-            let mine = if (frame / 10) % 2 == 0 { first } else { second };
+            let mine = if (frame / 10).is_multiple_of(2) {
+                first
+            } else {
+                second
+            };
             if lit && block(key, mine) { GREY } else { OFF }
         })
     };
@@ -152,7 +156,11 @@ fn areas_that_take_turns_are_counted_together() {
     assert_eq!(rule(turns([0., 0., 3., 1.], [3., 0., 3., 1.])), None);
     // With no dark between them the light only moves from one to the other.
     let found = play(&board, |frame, key| {
-        let mine = if (frame / 10) % 2 == 0 { 0. } else { 2. };
+        let mine = if (frame / 10).is_multiple_of(2) {
+            0.
+        } else {
+            2.
+        };
         if block(key, [mine, 0., 2., 3.]) {
             GREY
         } else {

@@ -15,7 +15,7 @@ fn blinking(a: Rgb, b: Rgb, times: u32) -> [bool; MEASURES] {
     let mut key = Key::default();
     let mut over = [false; MEASURES];
     for f in 0..3 * SECOND {
-        let color = if (f / half) % 2 == 0 { a } else { b };
+        let color = if (f / half).is_multiple_of(2) { a } else { b };
         let rose = key.frame(f, &Sample::of(color));
         for (m, rose) in rose.into_iter().enumerate() {
             over[m] |= rose && key.count(m) as usize > MOST;
