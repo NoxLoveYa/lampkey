@@ -1,13 +1,14 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Impact on ash",
   "meta": { "author": "Lampkey", "description": "Icy meteors hit a bed of glowing embers.",
-            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+            "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 1.1, "direction": "right",
-                  "colors": ["#f0fbff", "#5fd4ff", "#2a48ff"] } },
+    { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 1, "direction": "right",
+                  "colors": ["#f0fbff", "#5fd4ff", "#2a48ff"],
+                  "settings": { "trail": 70.0 } } },
     { "effect": { "type": "scene", "scene": "embers", "speed": 0.7, "direction": "right",
                   "colors": ["#ff8a00", "#d02000"] }, "brightness": 0.6 },
     { "effect": { "type": "static", "direction": "down",
