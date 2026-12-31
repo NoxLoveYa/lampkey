@@ -130,7 +130,9 @@ export async function routerChecks() {
     const round = async () => {
       for (const { id } of PAGES) await p.go(id);
       await p.go('home');
-      await p.waitFor('the previews given back', `document.querySelectorAll('.pcard[data-live]').length === 0`);
+      // At home one preview stays, the large keyboard's. The others are not all back at once: the sheets of the layers page
+      // lie down over the frames after it is left (scene/stage.js), and a browser that is late with its frames holds them yet.
+      await p.reaches('the previews given back', `__site.create - __site.destroy <= 1`, 20000);
       await p.settled();
       await p.send('HeapProfiler.collectGarbage');
       const { live, contexts } = await p.stats();
@@ -140,7 +142,7 @@ export async function routerChecks() {
     const one = await round();
     for (const { id } of PAGES) await p.go(id);
     const three = await round();
-    check('pages: three rounds of all pages leave no preview, context, listener or element behind', three.live <= one.live && three.contexts <= one.contexts && three.listeners <= one.listeners + 4 && three.nodes <= one.nodes + 40, `${JSON.stringify(one)} -> ${JSON.stringify(three)}`);
+    check('pages: three rounds of all pages leave no preview, context, listener or element behind', one.live <= 1 && three.live <= 1 && three.contexts <= one.contexts && three.listeners <= one.listeners + 4 && three.nodes <= one.nodes + 40, `${JSON.stringify(one)} -> ${JSON.stringify(three)}`);
     const most = await p.ev('window.__most');
     check('pages: at most 4 WebGL contexts and 12 live cards at any moment', most.contexts <= 4 && most.cards <= 12, JSON.stringify(most));
     const again = p.requests.slice(asked).map((url) => url.slice(origin.length)).filter((url) => /\.(html|wasm|js|css)$|\/$|index\.json$/.test(url));
