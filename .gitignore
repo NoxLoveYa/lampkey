@@ -2,6 +2,7 @@
 *.pdb
 .vs/
 .idea/
+mockup/.taste-skill/
 crates/gui/target-shots/
 # written by `cargo xtask site`: the engine and data, and one page per section of site/template.html
 site/gen/
