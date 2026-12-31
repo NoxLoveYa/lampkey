@@ -15,9 +15,9 @@ use slint::{ComponentHandle, Model as _, platform::Key};
 // The rows of the menu.
 const RENAME: i32 = 0;
 const DUPLICATE: i32 = 1;
-const SAVE_AS_PRESET: i32 = 2;
-const EXPORT: i32 = 3;
-const DELETE: i32 = 4;
+const SAVE_AS_PRESET: i32 = 3;
+const EXPORT: i32 = 4;
+const DELETE: i32 = 5;
 
 fn ui(c: &Ctx) -> LooksUi<'_> {
     c.window.global()

@@ -5,7 +5,10 @@ use std::{fs, path::Path};
 use led_core::{preset::Preset, profile::PROFILE_JSON_LIMIT};
 use slint::{ComponentHandle, SharedString};
 
-use super::super::{App, looks::file_name};
+use super::{
+    super::{App, looks::file_name},
+    wall::Whose,
+};
 use crate::{
     Icons, LedIcons, MenuRow, PresetsUi, Screen,
     host::export_file_name,
@@ -21,6 +24,7 @@ pub(in crate::app) enum Do {
     Keep,
     AddLayer,
     ChooseKeys,
+    Share,
     Export,
     Rename,
     Delete,
@@ -36,6 +40,7 @@ impl Do {
             Do::Keep => ("Save to My looks", icons.get_bookmark()),
             Do::AddLayer => ("Add as a layer", icons.get_layers()),
             Do::ChooseKeys => ("Choose keys", own.get_kbd()),
+            Do::Share => ("Share", icons.get_link_out()),
             Do::Export => ("Export", icons.get_upload()),
             Do::Rename => ("Rename", icons.get_edit()),
             Do::Delete => ("Delete", icons.get_trash()),
@@ -49,48 +54,9 @@ impl Do {
     }
 }
 
-/// The menu of a card of Yours. A file that cannot be read can only go.
-fn own_menu(entry: &Entry) -> &'static [Do] {
-    if entry.item.is_ok() {
-        &[Do::Rename, Do::Export, Do::Delete]
-    } else {
-        &[Do::Delete]
-    }
-}
-
 impl App {
     fn preset_entry(&self, key: &str) -> Option<Entry> {
         self.state.borrow().presets.entry(key).cloned()
-    }
-
-    /// The "..." menu of the card `key`.
-    pub(super) fn own_rows(&self, key: Option<&str>) -> Vec<MenuRow> {
-        let (Some(entry), Some(window)) = (
-            key.and_then(|k| self.preset_entry(k)),
-            self.window.upgrade(),
-        ) else {
-            return Vec::new();
-        };
-        let icons = window.global::<Icons<'_>>();
-        let own = window.global::<LedIcons<'_>>();
-        own_menu(&entry)
-            .iter()
-            .map(|d| d.row(&icons, &own))
-            .collect()
-    }
-
-    /// A row of the menu of the card whose menu opened last.
-    pub(super) fn own_picked(&self, row: i32) {
-        let menu = self.state.borrow().presets.page.menu.clone();
-        let Some(entry) = menu.and_then(|k| self.preset_entry(&k)) else {
-            return;
-        };
-        let what = usize::try_from(row)
-            .ok()
-            .and_then(|i| own_menu(&entry).get(i));
-        if let Some(&what) = what {
-            self.do_with(what, &entry);
-        }
     }
 
     pub(in crate::app) fn do_with_key(&self, what: Do, key: &str) {
@@ -116,6 +82,7 @@ impl App {
             }
             (Do::AddLayer, Some(preset)) => self.add_as_layer(preset),
             (Do::ChooseKeys, _) => self.choose_keys(),
+            (Do::Share, Some(_)) => self.share_own(&entry.key),
             (Do::Export, Some(preset)) => {
                 self.write_preset_file(preset);
             }
@@ -182,9 +149,7 @@ impl App {
         match store.save(&preset) {
             Ok(entry) => {
                 self.yours_saved(entry.clone());
-                self.show_all();
-                self.show_source(Source::Yours);
-                self.sync_presets_ui();
+                self.show_all(Whose::Yours);
                 self.toast(&format!("Imported {}", entry.title));
             }
             Err(e) => self.show_error(&format!("Couldn't import {name}: {e}")),
@@ -238,7 +203,9 @@ impl App {
         } else if let Some(at) = at {
             // The card with the focus is gone: the one that took its place gets it.
             let last = self.state.borrow().presets.page.keys.len() as i32 - 1;
-            self.with_page(|ui| ui.set_next(last.min(at as i32)));
+            if last >= 0 {
+                self.with_page(|ui| ui.set_next(last.min(at as i32)));
+            }
         }
         let text = format!("{} deleted", entry.title);
         match kept {

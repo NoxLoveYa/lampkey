@@ -26,6 +26,8 @@ pub trait Host {
     }
     /// Opens an https link in the browser.
     fn open_url(&self, url: &str) -> io::Result<()>;
+    /// Puts `text` on the clipboard.
+    fn copy_text(&self, text: &str) -> io::Result<()>;
     /// Whether the app starts at login; `None` when it can't be told here.
     fn autostart(&self) -> Option<bool>;
     fn set_autostart(&self, on: bool) -> io::Result<()>;
@@ -104,6 +106,10 @@ impl Host for Native {
         platform::url::open(url)
     }
 
+    fn copy_text(&self, text: &str) -> io::Result<()> {
+        win::copy_text(text)
+    }
+
     fn autostart(&self) -> Option<bool> {
         let exe = std::env::current_exe().ok()?;
         platform::autostart::entry(&exe).ok()?.is_enabled().ok()
@@ -136,6 +142,13 @@ mod win {
         Input::KeyboardAndMouse::GetActiveWindow,
         Shell::ShellExecuteW,
         WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SystemParametersInfoW},
+    };
+    use windows_sys::Win32::{
+        Foundation::GlobalFree,
+        System::{
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+        },
     };
 
     /// "Show animations in Windows" is off. An answer the OS refuses to give counts as on.
@@ -209,6 +222,52 @@ mod win {
         Some(PathBuf::from(OsString::from_wide(&file[..len])))
     }
 
+    /// `CF_UNICODETEXT`, the only format text needs: Windows makes the older ones of it.
+    const UNICODE_TEXT: u32 = 13;
+    /// Another program has the clipboard open for a moment now and then.
+    const CLIPBOARD_TRIES: u32 = 10;
+
+    pub fn copy_text(text: &str) -> io::Result<()> {
+        let text = wide(text);
+        // SAFETY: the window is this thread's own, or null.
+        let open = || unsafe { OpenClipboard(GetActiveWindow()) != 0 };
+        let mut tries = 1;
+        while !open() {
+            if tries == CLIPBOARD_TRIES {
+                return Err(io::Error::last_os_error());
+            }
+            tries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let copied = put_text(&text);
+        // SAFETY: it was opened above, by this thread.
+        unsafe { CloseClipboard() };
+        copied
+    }
+
+    /// `text` ends with a NUL. The clipboard is open.
+    fn put_text(text: &[u16]) -> io::Result<()> {
+        // SAFETY: the block is as large as `text`, which is copied while the block is locked. The clipboard owns it
+        // once it took it; until then it is freed here.
+        unsafe {
+            let block = GlobalAlloc(GMEM_MOVEABLE, mem::size_of_val(text));
+            if block.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let to = GlobalLock(block).cast::<u16>();
+            if !to.is_null() {
+                ptr::copy_nonoverlapping(text.as_ptr(), to, text.len());
+                GlobalUnlock(block);
+                if EmptyClipboard() != 0 && !SetClipboardData(UNICODE_TEXT, block).is_null() {
+                    return Ok(());
+                }
+            }
+            let why = io::Error::last_os_error();
+            GlobalFree(block);
+            Err(why)
+        }
+    }
+
     pub fn open_folder(dir: &Path) -> io::Result<()> {
         let (verb, dir) = (wide("open"), wide(dir));
         // SAFETY: both strings are NUL-terminated and outlive the call.
@@ -243,6 +302,10 @@ mod win {
     }
 
     pub fn open_folder(_: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn copy_text(_: &str) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
 

@@ -5,6 +5,7 @@ use led_core::ipc::Response;
 
 use super::{
     App, customise, devices, effects, keys, layers, lighting, looks, mapping, presets, settings,
+    share,
     stage::{StageInput, StageView},
 };
 use crate::{MainWindow, Screen};
@@ -65,7 +66,7 @@ pub(crate) trait Area: Sync {
 }
 
 /// Every area, in the order it hears of a change.
-pub(crate) const ALL: [&dyn Area; 11] = [
+pub(crate) const ALL: [&dyn Area; 12] = [
     &lighting::Lighting,
     &customise::Customise,
     &keys::Keys,
@@ -75,6 +76,7 @@ pub(crate) const ALL: [&dyn Area; 11] = [
     &presets::Presets,
     &presets::PresetPage,
     &mapping::Match,
+    &share::Share,
     &devices::Keyboard,
     &settings::SettingsArea,
 ];
@@ -91,6 +93,7 @@ pub(crate) fn of(screen: Screen) -> &'static dyn Area {
         Screen::Presets => &presets::Presets,
         Screen::Preset => &presets::PresetPage,
         Screen::Match => &mapping::Match,
+        Screen::Share => &share::Share,
         Screen::Keyboard => &devices::Keyboard,
         Screen::Settings | Screen::About | Screen::Licences => &settings::SettingsArea,
     }

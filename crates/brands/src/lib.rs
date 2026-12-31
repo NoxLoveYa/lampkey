@@ -92,6 +92,14 @@ pub fn short_model(model: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use led_core::preset_index::REFERENCE_LAYOUT;
+
+    #[test]
+    fn the_reference_and_generic_ids_load_and_others_do_not() {
+        assert!(layout(REFERENCE_LAYOUT).is_some_and(|l| !l.keys.is_empty()));
+        assert_eq!(layout("generic-2x3").map(|l| l.keys.len()), Some(6));
+        assert!(layout("nobody/never").is_none());
+    }
 
     #[test]
     fn choices_are_the_variants_of_the_detected_model_in_order() {

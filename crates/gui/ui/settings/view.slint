@@ -332,8 +332,20 @@ export component SettingsScreen inherits PageScreen {
                 height: self.preferred-height;
 
                 Group {
-                    title: "Driver";
+                    title: "Online";
                     first: true;
+
+                    Setting {
+                        title: "Shared presets";
+                        help: "Gets the list and the files from GitHub.";
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Shared presets";
+                            checked: SettingsUi.shared;
+                            toggled(on) => { SettingsUi.shared-toggled(on); }
+                        }
+                    }
 
                     Setting {
                         title: "Look for driver updates";

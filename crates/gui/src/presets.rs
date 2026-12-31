@@ -8,10 +8,12 @@ use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
+    time::UNIX_EPOCH,
 };
 
 use led_core::{
-    APP_VERSION, Layer, Layout, Profile,
+    APP_VERSION, KeyId, Layer, Layout, Profile,
     preset::{LayoutRef, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId},
     preset_index::IndexEntry,
     preset_map::{MapError, Resolution, ResolveOptions, apply_map, resolve},
@@ -32,16 +34,6 @@ pub enum Source {
     Online,
 }
 
-impl Source {
-    pub fn label(self) -> &'static str {
-        match self {
-            Source::BuiltIn => "Built in",
-            Source::Yours => "Yours",
-            Source::Online => "Online",
-        }
-    }
-}
-
 /// Where an online preset's file is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fetch {
@@ -59,7 +51,7 @@ pub enum Fetch {
 /// What the online index says about an entry, and where its file is.
 #[derive(Debug, Clone)]
 pub struct Remote {
-    pub index: IndexEntry,
+    pub index: Arc<IndexEntry>,
     pub fetch: Fetch,
 }
 
@@ -81,14 +73,16 @@ pub struct Entry {
     /// The preset's name, or the file name when the file cannot be read.
     pub title: String,
     /// An online preset that is not downloaded is an `Err`: what is known of it is in `online`.
-    pub item: Result<Preset, Unreadable>,
-    /// Set on every entry of the Online group.
+    pub item: Result<Arc<Preset>, Unreadable>,
+    /// Set on every online entry.
     pub online: Option<Remote>,
+    /// The day it was added, in days since 1970; of an own one, the day its file was written.
+    pub day: Option<i64>,
 }
 
 impl Entry {
     pub fn preset(&self) -> Option<&Preset> {
-        self.item.as_ref().ok()
+        self.item.as_deref().ok()
     }
 
     /// An online preset whose file is not here yet: shown from the index, nothing to add or try.
@@ -172,9 +166,10 @@ impl Store {
         Ok(Entry {
             key: format!("yours/{name}"),
             source: Source::Yours,
+            day: written_on(&file),
             file: Some(file),
             title: preset.name.clone(),
-            item: Ok(preset.clone()),
+            item: Ok(Arc::new(preset.clone())),
             online: None,
         })
     }
@@ -213,7 +208,7 @@ impl Store {
         catalog::write_atomic(file, json.as_bytes())?;
         Ok(Entry {
             title: preset.name.clone(),
-            item: Ok(preset),
+            item: Ok(Arc::new(preset)),
             ..entry.clone()
         })
     }
@@ -241,10 +236,33 @@ fn read_entry(file: PathBuf) -> Entry {
             Ok(p) => p.name.clone(),
             Err(_) => name,
         },
+        day: written_on(&file),
         file: Some(file),
-        item,
+        item: item.map(Arc::new),
         online: None,
     }
+}
+
+fn written_on(file: &Path) -> Option<i64> {
+    let written = fs::metadata(file).ok()?.modified().ok()?;
+    let since = written.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_secs() / 86_400).ok()
+}
+
+/// The days from 1970 to a date as the index has it, `2026-12-20`.
+pub fn day_of(date: &str) -> Option<i64> {
+    let mut parts = date.splitn(3, '-').map(|p| p.parse::<i64>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    // Years that begin in March: the leap day is the last one.
+    let (year, month) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let era = year.div_euclid(400);
+    let of_era = year.rem_euclid(400);
+    let of_year = (153 * month + 2) / 5 + day - 1;
+    Some(era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468)
 }
 
 fn read_preset(file: &Path) -> Result<Preset, Unreadable> {
@@ -294,8 +312,9 @@ pub fn builtin() -> Vec<Entry> {
                     source: Source::BuiltIn,
                     file: None,
                     title: preset.name.clone(),
-                    item: Ok(preset),
+                    item: Ok(Arc::new(preset)),
                     online: None,
+                    day: led_core::preset_builtin::builtin_added(&id.to_string()).and_then(day_of),
                 }),
                 Err(e) => {
                     log::error!("built-in preset {id} is not valid: {e}");
@@ -324,7 +343,7 @@ pub(crate) fn source_layout(preset: &Preset, target: &Layout) -> Layout {
     let id = preset.layout.as_ref().map(|l| l.id.as_str());
     match id {
         Some(id) if id == target.id => target.clone(),
-        Some(id) => crate::reference_layout::load(id).unwrap_or_else(|| keyless(target)),
+        Some(id) => brands::layout(id).unwrap_or_else(|| keyless(target)),
         None => keyless(target),
     }
 }
@@ -335,9 +354,9 @@ fn keyless(target: &Layout) -> Layout {
     source
 }
 
-fn plan(preset: &Preset, target: &Layout) -> Resolution {
+fn plan(preset: &Preset, source: &Layout, target: &Layout) -> Resolution {
     resolve(
-        &source_layout(preset, target),
+        source,
         target,
         &preset.used_keys(),
         ResolveOptions::default(),
@@ -345,12 +364,13 @@ fn plan(preset: &Preset, target: &Layout) -> Resolution {
 }
 
 /// Used keys the keyboard lacks and no rule places ("Not mapped"): when this is above 0 Choose keys opens
-/// (`docs/PRESETS.md` §5.1).
-pub fn to_map(preset: &Preset, target: &Layout) -> usize {
-    if !preset.needs_mapping() {
-        return 0;
+/// (`docs/PRESETS.md` 5.1). `source` gives the layout it was made on ([`source_layout`]); it is asked only when a key
+/// is missing.
+pub fn unplaced(preset: &Preset, target: &Layout, source: impl FnOnce() -> Layout) -> Vec<KeyId> {
+    if !preset.needs_mapping() || preset.used_keys().iter().all(|&k| target.covers(k)) {
+        return Vec::new();
     }
-    plan(preset, target).unmapped().count()
+    plan(preset, &source(), target).unmapped().collect()
 }
 
 /// `preset` with its keys placed on `target` as `resolve` suggests, nothing dropped.
@@ -358,7 +378,7 @@ pub fn mapped(preset: &Preset, target: &Layout) -> Result<Preset, MapError> {
     if !preset.needs_mapping() {
         return Ok(preset.clone());
     }
-    let map = plan(preset, target).initial_map();
+    let map = plan(preset, &source_layout(preset, target), target).initial_map();
     let layers = apply_map(&preset.layers, &map, &BTreeSet::new())?;
     Ok(Preset {
         layers,
@@ -420,7 +440,7 @@ pub fn build(
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectSpec, KeyId, Rgb, preset::LayoutRef};
+    use led_core::{EffectSpec, Rgb, preset::LayoutRef};
 
     use super::*;
     use crate::sample;
@@ -438,6 +458,14 @@ mod tests {
     }
 
     #[test]
+    fn a_date_is_the_days_since_1970() {
+        assert_eq!(day_of("1970-01-01"), Some(0));
+        assert_eq!(day_of("2000-03-01"), Some(11_017));
+        assert_eq!(day_of("2026-12-20"), Some(20_807));
+        assert_eq!(day_of("soon"), None);
+    }
+
+    #[test]
     fn a_full_folder_takes_no_more_and_says_how_many_it_left_out() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_owned());
@@ -448,6 +476,10 @@ mod tests {
         assert_eq!(store.read().left_out, 0);
         fs::write(dir.path().join("zz.json"), "{}").unwrap();
         assert_eq!(store.read().left_out, 1);
+    }
+
+    fn to_map(preset: &Preset, target: &Layout) -> usize {
+        unplaced(preset, target, || source_layout(preset, target)).len()
     }
 
     fn built_in_entry() -> Entry {
@@ -470,7 +502,7 @@ mod tests {
     }
 
     fn layout_of(id: &str) -> Layout {
-        crate::reference_layout::load(id).unwrap_or_else(|| panic!("no layout {id}"))
+        brands::layout(id).unwrap_or_else(|| panic!("no layout {id}"))
     }
 
     #[test]

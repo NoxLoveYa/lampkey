@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gui::{PresetsUi, Screen};
+use gui::{PresetCard, PresetsUi, Screen};
 use led_core::Layout;
 use slint::{ComponentHandle, Model as _};
 
@@ -37,17 +37,44 @@ pub fn open(c: &Ctx, key: &str) {
     c.pump();
 }
 
-/// The place of the card called `name`.
+/// What the segments of the page are, by their place.
+pub const SHARED: i32 = 2;
+pub const YOURS: i32 = 3;
+
+/// The place of the card called `name`, which is made: only those near the view are.
 pub fn card(c: &Ctx, name: &str) -> i32 {
     let names = c.app.preset_card_names();
     let at = names.iter().position(|n| n == name);
-    at.unwrap_or_else(|| panic!("no card {name}: {names:?}")) as i32
+    let at = at.unwrap_or_else(|| panic!("no card {name}: {names:?}")) as i32;
+    let ui = c.window.global::<PresetsUi>();
+    ui.invoke_view(0, 24.max(at + 1), ui.get_stop());
+    at
+}
+
+pub fn card_of(c: &Ctx, name: &str) -> PresetCard {
+    let at = card(c, name);
+    let cards = c.window.global::<PresetsUi>().get_cards();
+    cards.iter().find(|card| card.at == at).expect("it is made")
 }
 
 pub fn card_line(c: &Ctx, name: &str) -> String {
-    let at = card(c, name) as usize;
-    let cards = c.window.global::<PresetsUi>().get_cards();
-    cards.row_data(at).unwrap().line.to_string()
+    card_of(c, name).line.to_string()
+}
+
+pub fn search(c: &Ctx, text: &str) {
+    let ui = c.window.global::<PresetsUi>();
+    ui.set_search(text.into());
+    ui.invoke_searched(text.into());
+}
+
+/// The picture of card `i` of the wall at 1100 x 700, and its button.
+pub fn picture_at(i: usize) -> (f32, f32) {
+    let (column, row) = ((i % 4) as f32, (i / 4) as f32);
+    (160.0 + 259.0 * column, 265.0 + 194.0 * row)
+}
+pub fn button_at(i: usize) -> (f32, f32) {
+    let (x, y) = picture_at(i);
+    (x + 100.0, y + 92.0)
 }
 
 pub fn go_to(c: &Ctx, screen: Screen) {

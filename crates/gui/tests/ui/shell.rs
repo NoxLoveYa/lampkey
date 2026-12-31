@@ -10,7 +10,7 @@ use crate::support::{
     shot_both,
 };
 
-const SCREENS: [(Screen, &str, Option<Screen>); 12] = [
+const SCREENS: [(Screen, &str, Option<Screen>); 13] = [
     (Screen::Lighting, "lighting", None),
     (Screen::Presets, "presets", None),
     (Screen::Looks, "looks", None),
@@ -22,6 +22,7 @@ const SCREENS: [(Screen, &str, Option<Screen>); 12] = [
     (Screen::Picker, "picker", Some(Screen::Customise)),
     (Screen::Preset, "preset", Some(Screen::Presets)),
     (Screen::Match, "match", Some(Screen::Preset)),
+    (Screen::Share, "share", Some(Screen::Looks)),
     (Screen::Keyboard, "keyboard", Some(Screen::Lighting)),
 ];
 

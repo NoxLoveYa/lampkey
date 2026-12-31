@@ -15,6 +15,8 @@ use led_core::{preset::ONLINE_PRESET_LIMIT, preset_index::INDEX_LIMIT};
 const INDEX: &str = "index.json";
 /// Unix seconds of the last successful fetch, one line.
 const STAMP: &str = "index.fetched";
+/// Room for any number of seconds. The file is read on the thread of the window.
+const STAMP_LIMIT: usize = 32;
 const FILES: &str = "files";
 /// How long a `.tmp` file is left alone: a download in progress writes one.
 const TEMP_GRACE: Duration = Duration::from_secs(5 * 60);
@@ -45,9 +47,8 @@ impl Cache {
     /// The cached index text and when it was fetched (unix seconds; 0 when the stamp is lost, so it counts as old).
     pub fn index(&self) -> Option<(String, u64)> {
         let json = String::from_utf8(read_limited(&self.dir.join(INDEX), INDEX_LIMIT)?).ok()?;
-        let at = fs::read_to_string(self.dir.join(STAMP))
-            .ok()
-            .and_then(|t| t.trim().parse().ok())
+        let at = read_limited(&self.dir.join(STAMP), STAMP_LIMIT)
+            .and_then(|t| std::str::from_utf8(&t).ok()?.trim().parse().ok())
             .unwrap_or(0);
         Some((json, at))
     }
@@ -130,6 +131,10 @@ mod tests {
         cache.store_index("{}", 1_700).unwrap();
         assert_eq!(cache.index(), Some(("{}".to_owned(), 1_700)));
         fs::remove_file(dir.path().join("presets").join(STAMP)).unwrap();
+        assert_eq!(cache.index(), Some(("{}".to_owned(), 0)));
+        // A file that is no stamp of ours is not read into memory, whatever it starts with.
+        let long = format!("1700{}", " ".repeat(STAMP_LIMIT));
+        fs::write(dir.path().join("presets").join(STAMP), long).unwrap();
         assert_eq!(cache.index(), Some(("{}".to_owned(), 0)));
     }
 

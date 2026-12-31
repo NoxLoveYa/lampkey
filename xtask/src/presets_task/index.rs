@@ -1,9 +1,14 @@
 //! `presets index`: `presets/index.json` from the checked files (`docs/PRESETS.md` Â§3).
 //!
-//! The index is a pure function of the files, except `generated` and `commit`. Those two are kept
-//! from the old index when no entry changed, so a run that changes nothing writes nothing.
+//! The index is a pure function of the files, except `generated`, `commit` and the date a preset was added. The
+//! first two are kept from the old index when no entry changed, so a run that changes nothing writes nothing. A
+//! date comes from the list of built-ins, else from the old index, else it is the day of this run: so a checkout
+//! without history (CI's) gives the same dates.
 
-use led_core::preset_index::{Index, IndexEntry, REFERENCE_LAYOUT};
+use led_core::{
+    preset::builtin_added,
+    preset_index::{Index, IndexEntry, REFERENCE_LAYOUT},
+};
 
 use super::{check::Checked, frame};
 use crate::index_bot;
@@ -21,8 +26,10 @@ pub fn build(files: &[Checked]) -> Result<Vec<IndexEntry>, String> {
                 None => reference.clone(),
             };
             let colors = frame::render(&c.preset, &layout);
-            IndexEntry::new(c.id.clone(), &c.preset, &c.bytes, &colors)
-                .map_err(|e| format!("{}: {e}", c.id))
+            let mut entry = IndexEntry::new(c.id.clone(), &c.preset, &c.bytes, &colors)
+                .map_err(|e| format!("{}: {e}", c.id))?;
+            entry.added = builtin_added(&c.id.to_string()).map(str::to_owned);
+            Ok(entry)
         })
         .collect()
 }
@@ -30,16 +37,31 @@ pub fn build(files: &[Checked]) -> Result<Vec<IndexEntry>, String> {
 /// The index to write, or `None` when `old` already lists these entries (`generated` and `commit`
 /// do not count). `stamp` gives `(generated, commit)` and runs only when there is something to write.
 pub fn merge(
-    entries: Vec<IndexEntry>,
+    mut entries: Vec<IndexEntry>,
     old: Option<&Index>,
     stamp: impl FnOnce() -> Result<(String, String), String>,
 ) -> Result<Option<Index>, String> {
+    for entry in entries.iter_mut().filter(|e| e.added.is_none()) {
+        entry.added = old
+            .and_then(|old| old.find(&entry.id))
+            .and_then(|old| old.added.clone());
+    }
     let sorted = Index::new(String::new(), String::new(), entries);
     let unchanged = old.is_some_and(|old| old.same_presets(&sorted));
-    index_bot::stamped(unchanged, stamp, |generated, commit| Index {
-        generated,
-        commit,
-        ..sorted
+    index_bot::stamped(unchanged, stamp, |generated, commit| {
+        let mut new = Index {
+            generated,
+            commit,
+            ..sorted
+        };
+        // A preset nobody has dated is new today. A stamp that is no time stamp is refused by `validate`.
+        let today = new.generated.get(..10).map(str::to_owned);
+        for entry in &mut new.presets {
+            if entry.added.is_none() {
+                entry.added.clone_from(&today);
+            }
+        }
+        new
     })
 }
 
@@ -139,6 +161,30 @@ mod tests {
         let old = merge(entries(&files), None, stamp("1")).unwrap().unwrap();
         let again = merge(entries(&files), Some(&old), || panic!("stamp must not run")).unwrap();
         assert!(again.is_none(), "same presets, nothing to write");
+    }
+
+    #[test]
+    fn a_date_is_kept_and_a_new_preset_gets_today() {
+        let old = merge(entries(&[("effect/wave.json", WAVE)]), None, stamp("1"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(old.presets[0].added.as_deref(), Some("2026-12-20"));
+        let both = [("effect/wave.json", WAVE), ("profile/ring.json", RIPPLE)];
+        let later = || Ok(("2027-01-02T03:04:05Z".into(), "a".repeat(40)));
+        let new = merge(entries(&both), Some(&old), later).unwrap().unwrap();
+        let added: Vec<_> = new.presets.iter().map(|e| e.added.as_deref()).collect();
+        assert_eq!(added, [Some("2026-12-20"), Some("2027-01-02")]);
+        // A built-in keeps the day of the app's list, whatever the old index says.
+        let id = "profile/aurora";
+        let json = led_core::preset_builtin::builtin_text(id).unwrap();
+        let file = SourceFile {
+            path: "profile/aurora.json".into(),
+            bytes: json.as_bytes().to_vec(),
+        };
+        let (good, problems) = check(&[file], &[(id.parse().unwrap(), json)]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let built = build(&good).unwrap();
+        assert_eq!(built[0].added.as_deref(), builtin_added(id));
     }
 
     #[test]

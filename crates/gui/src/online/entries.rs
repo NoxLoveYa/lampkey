@@ -1,30 +1,31 @@
-//! The Online group of the Presets screen: one entry per line of the index, with what is known of its file. A preset
+//! The shared presets of the Presets page: one entry per line of the index, with what is known of its file. A preset
 //! that is not downloaded is shown from the index alone (name, sentences, thumbnail from `frame`).
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use led_core::{
     EffectSpec, Layer, Rgb,
     preset::{LayoutRef, Meta, Preset, PresetId},
-    preset_index::{Index, IndexEntry},
+    preset_index::IndexEntry,
 };
 
-use crate::presets::{Entry, Fetch, Remote, Source, Unreadable};
+use crate::presets::{Entry, Fetch, Remote, Source, Unreadable, day_of};
 
 use super::job::Failure;
 
-/// The entries of `index`, without the built-ins. A preset in `loaded` is `Ready`; else its state is in `fetch`;
+/// The entries of `list`, without the built-ins. A preset in `loaded` is `Ready`; else its state is in `fetch`;
 /// else it is `Cached` when its file is in `stored`.
 pub fn entries(
-    index: &Index,
-    hide: &[PresetId],
+    list: &[Arc<IndexEntry>],
+    hide: &HashSet<PresetId>,
     stored: &HashSet<String>,
     fetch: &HashMap<PresetId, Fetch>,
-    loaded: &HashMap<PresetId, Preset>,
+    loaded: &HashMap<PresetId, Arc<Preset>>,
 ) -> Vec<Entry> {
-    index
-        .presets
-        .iter()
+    list.iter()
         .filter(|e| !hide.contains(&e.id))
         .map(|e| {
             let key = format!("online/{}", e.id);
@@ -55,6 +56,7 @@ pub fn entries(
                     index: e.clone(),
                     fetch: state,
                 }),
+                day: e.added.as_deref().and_then(day_of),
             }
         })
         .collect()

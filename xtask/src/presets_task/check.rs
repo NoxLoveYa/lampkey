@@ -11,7 +11,7 @@ use led_core::{
     profile_file::schema_for,
 };
 
-use crate::folder::SourceFile;
+use crate::{folder::SourceFile, share_task::rules};
 
 /// A file that fails a rule, and the first rule it fails, in plain words.
 #[derive(Debug)]
@@ -35,7 +35,7 @@ pub fn check(files: &[SourceFile], builtin: &[(PresetId, &str)]) -> (Vec<Checked
     let mut good = Vec::new();
     let mut problems = Vec::new();
     for file in files {
-        match check_file(file) {
+        match check_file(file).and_then(|c| check_origin(c, builtin)) {
             Ok(checked) => good.push(checked),
             Err(reason) => problems.push(Problem {
                 path: file.path.clone(),
@@ -57,8 +57,33 @@ pub fn check(files: &[SourceFile], builtin: &[(PresetId, &str)]) -> (Vec<Checked
         }
     }
 
+    // A shared preset is no copy of one that was there, and reads like none.
+    let own = |c: &Checked| builtin.iter().any(|(id, _)| *id == c.id);
+    for (at, c) in good.iter().enumerate().filter(|(_, c)| !own(c)) {
+        let path = format!("{}.json", c.id);
+        if problems.iter().any(|p| p.path == path) {
+            continue;
+        }
+        let before = good.iter().enumerate();
+        let others = before.filter(|(i, o)| *i != at && (*i < at || own(o)));
+        if let Some(reason) = rules::taken(&c.preset, others.map(|(_, o)| (&o.id, &o.preset))) {
+            problems.push(Problem { path, reason });
+        }
+    }
+
     problems.extend(check_builtin(files, builtin));
     (good, problems)
+}
+
+/// Lampkey's own presets (the built-ins) stand on a base layer. Every other file was shared: it need not, and it is
+/// held to what the bot publishes.
+fn check_origin(checked: Checked, builtin: &[(PresetId, &str)]) -> Result<Checked, String> {
+    if builtin.iter().any(|(id, _)| *id == checked.id) {
+        stands_on_a_base(&checked.preset.layers)?;
+    } else {
+        rules::publishable(&checked.preset)?;
+    }
+    Ok(checked)
 }
 
 /// Built-ins are files of the folder, unchanged since the app was built, within the size budget.
@@ -98,7 +123,7 @@ fn lf(text: &str) -> String {
 }
 
 /// One file: where it is, what it holds, and whether its layout has its keys.
-fn check_file(file: &SourceFile) -> Result<Checked, String> {
+pub fn check_file(file: &SourceFile) -> Result<Checked, String> {
     let kind_folders = "a preset goes in `profile/<slug>.json` or `effect/<slug>.json`";
     let (folder, name) = file
         .path
@@ -140,7 +165,6 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
         ));
     }
     preset.validate_for_sharing().map_err(|e| e.to_string())?;
-    stands_on_a_base(&preset.layers)?;
 
     if let Some(layout_ref) = &preset.layout {
         let layout = brands::layout(&layout_ref.id).ok_or_else(|| {
@@ -180,8 +204,8 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     })
 }
 
-/// The lowest layer (the last of the file) lights the whole board. A rule for the files of this folder, not for
-/// what users save, so it is not in `Preset::validate`.
+/// The lowest layer (the last of the file) lights the whole board. A rule for Lampkey's own presets, not for
+/// shared or saved ones, so it is not in `Preset::validate`.
 fn stands_on_a_base(layers: &[Layer]) -> Result<(), String> {
     let base = layers.last().ok_or("a preset needs a base layer")?;
     let label = base.effect.kind().label();
@@ -227,6 +251,14 @@ mod tests {
         let problem = problems.remove(0);
         assert_eq!(problem.path, path);
         problem.reason
+    }
+
+    /// [`reason`] for a file that is one of Lampkey's own.
+    fn own_reason(path: &str, json: &str) -> String {
+        let id: PresetId = path.strip_suffix(".json").unwrap().parse().unwrap();
+        let (good, mut problems) = check(&[file(path, json)], &[(id, json)]);
+        assert!(good.is_empty(), "{path} should fail");
+        problems.remove(0).reason
     }
 
     #[test]
@@ -400,7 +432,7 @@ mod tests {
             (vec![comet, &masked], "(Wave) only covers some keys"),
         ] {
             let text = preset(&layers);
-            let said = reason("profile/stack.json", &text);
+            let said = own_reason("profile/stack.json", &text);
             assert!(said.contains(why), "{layers:?}: {said}");
         }
         // A base may lie higher too, and a base alone is a preset.
@@ -411,7 +443,8 @@ mod tests {
             vec![nebula, base],
         ] {
             let text = preset(&layers);
-            let (_, problems) = check(&[file("profile/stack.json", &text)], &[]);
+            let id: PresetId = "profile/stack".parse().unwrap();
+            let (_, problems) = check(&[file("profile/stack.json", &text)], &[(id, text.as_str())]);
             assert!(problems.is_empty(), "{layers:?}: {problems:?}");
         }
         // One painted layer passes everything else, and still needs its base.
@@ -420,7 +453,50 @@ mod tests {
                     { "effect": { "type": "static", "colors": ["#102030"] } }"##,
             "",
         );
-        assert!(reason("profile/paint.json", &paint).contains("only lights the painted keys"));
+        assert!(own_reason("profile/paint.json", &paint).contains("only lights the painted keys"));
+    }
+
+    #[test]
+    fn a_shared_preset_needs_no_base_and_may_not_pass_for_lampkeys() {
+        let bare = GOOD.replace("\"static\"", "\"ripple\"");
+        let (good, problems) = check(&[file("effect/calm.json", &bare)], &[]);
+        assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
+        let claimed = GOOD.replace("\"me\"", "\"lamp key\"");
+        assert!(reason("effect/calm.json", &claimed).contains("kept for the presets"));
+    }
+
+    /// A pull request does not go round what the bot refuses in the form.
+    #[test]
+    fn a_shared_file_is_held_to_what_the_bot_publishes() {
+        let unlit = GOOD.replace("{ \"effect\"", "{ \"brightness\": 0.0, \"effect\"");
+        assert!(reason("effect/calm.json", &unlit).contains("Layer 1 gives no light"));
+        let dark = GOOD.replace("\"brightness\": 1.0", "\"brightness\": 0.0");
+        assert!(reason("effect/calm.json", &dark).contains("brightness of the preset is 0"));
+        // The same light under another name, and another light under a name that reads the same: a Cyrillic a.
+        let copy = GOOD.replace("Calm", "Quiet");
+        let alike = GOOD
+            .replace("Calm", "C\u{0430}lm")
+            .replace("#102030", "#203040");
+        for (second, why) in [(copy, "same lighting"), (alike, "reads like it")] {
+            let files = [file("effect/a.json", GOOD), file("effect/b.json", &second)];
+            let (_, problems) = check(&files, &[]);
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert_eq!(problems[0].path, "effect/b.json");
+            assert!(problems[0].reason.contains(why), "{problems:?}");
+        }
+        // Beside one of Lampkey's own, the shared file is the one that goes, whichever sorts first.
+        let id: PresetId = "effect/z".parse().unwrap();
+        let files = [
+            file("effect/a.json", &copy_of(GOOD)),
+            file("effect/z.json", GOOD),
+        ];
+        let (_, problems) = check(&files, &[(id, GOOD)]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].path, "effect/a.json");
+    }
+
+    fn copy_of(json: &str) -> String {
+        json.replace("Calm", "Quiet")
     }
 
     #[test]

@@ -17,6 +17,8 @@ use crate::{
 pub(super) struct Seen {
     name: Option<String>,
     on_keyboard: Option<ProfileId>,
+    /// A preset is being tried.
+    trying: bool,
     /// Each look with "not saved" and its saved form (its card is drawn from it).
     looks: Vec<(ProfileSummary, bool, Option<Profile>)>,
 }
@@ -26,6 +28,7 @@ impl Seen {
         Self {
             name: session.name().map(str::to_owned),
             on_keyboard: on_keyboard_id(session),
+            trying: session.trying(),
             looks: session
                 .looks()
                 .into_iter()

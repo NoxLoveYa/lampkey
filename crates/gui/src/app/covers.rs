@@ -100,10 +100,10 @@ fn screen_of(group: CoverGroup) -> Screen {
     }
 }
 
-/// The radius of its corners, as in the kit's `Card`: the large cards have `Tokens.radius-sheet`.
+/// The radius of its corners, as in the kit's `Card`: the large ones have `Tokens.radius-sheet`.
 fn radius(group: CoverGroup) -> f32 {
     match group {
-        CoverGroup::Looks | CoverGroup::Presets => 18.0,
+        CoverGroup::Looks => 18.0,
         _ => 12.0,
     }
 }
@@ -350,6 +350,20 @@ impl App {
             }
         }
         self.update_motion();
+    }
+
+    /// The cards of these places went, without a word. Another card may take a place over, and tells then whether it is
+    /// in view.
+    pub(crate) fn covers_freed(&self, group: CoverGroup, places: &[usize]) {
+        let mut covers = self.covers.borrow_mut();
+        let group = covers.group(group);
+        for i in places {
+            group.seen.remove(i);
+            group.hovered.take_if(|h| h == i);
+            if let Some(card) = group.cards.get_mut(*i) {
+                card.redraw();
+            }
+        }
     }
 
     /// Cards outside kept are gone: they are not in view, and need no picture.

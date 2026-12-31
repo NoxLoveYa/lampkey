@@ -16,6 +16,7 @@ mod presets;
 mod real_daemon;
 mod roles;
 mod settings;
+mod share;
 mod sheet;
 mod shell;
 mod support;

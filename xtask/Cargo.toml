@@ -16,6 +16,8 @@ led-core.workspace = true # `presets` and `switches` check|index read the files 
 brands.workspace = true # layouts: the check, the thumbnails and the site read them as data
 serde_json.workspace = true
 tempfile.workspace = true
+# Names that only look like each other (Unicode's confusables, UTS 39): the preset bot alone, never in the app.
+unicode-security = "0.1.4"
 
 [dev-dependencies]
 # A stand-in brand for the list the site reads.

@@ -21,6 +21,8 @@ pub mod preset;
 pub mod preset_builtin;
 pub mod preset_index;
 pub mod preset_map;
+pub mod preset_motion;
+pub mod preset_share;
 pub mod profile;
 pub mod profile_file;
 pub mod provider;

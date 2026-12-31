@@ -62,6 +62,7 @@ mod preview;
 mod sdk;
 mod session;
 mod settings;
+mod share;
 mod shell;
 mod stage;
 mod switches;
@@ -232,6 +233,7 @@ pub(crate) struct State {
     pub paint: paint::PaintState,
     pub effects: effects::PickerState,
     pub looks: looks::LooksState,
+    pub share: share::ShareState,
     /// The areas `presets` and `preset`; `match` has `mapping`.
     pub presets: presets::PresetsState,
     /// With `check` and the controllers `switches` and `sdk` of `App`.
@@ -285,11 +287,9 @@ pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, ne
     }
 }
 
-impl Screen {
-    /// And these are Presets.
-    pub(crate) fn shows_presets(self) -> bool {
-        matches!(self, Screen::Presets | Screen::Preset | Screen::Match)
-    }
+/// The screens of Presets.
+pub(crate) fn shows_presets(screen: Screen) -> bool {
+    matches!(screen, Screen::Presets | Screen::Preset | Screen::Match)
 }
 
 impl App {
@@ -351,6 +351,7 @@ impl App {
                 paint: paint::PaintState::default(),
                 effects: effects::PickerState::default(),
                 looks: looks::LooksState::default(),
+                share: share::ShareState::default(),
                 presets: presets::PresetsState::default(),
                 keyboard: devices::KeyboardState::default(),
                 settings: Settings::default(),

@@ -7,6 +7,26 @@ pub fn is_invisible(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
 }
 
+/// The two emoji selectors (U+FE0E, U+FE0F): unseen on their own, and part of ordinary emoji.
+pub fn is_emoji_selector(c: char) -> bool {
+    matches!(c, '\u{FE0E}' | '\u{FE0F}')
+}
+
+/// Characters that show as nothing, which shared text must not hold: Unicode's `Default_Ignorable_Code_Point`
+/// (DerivedCoreProperties 16.0), the line and paragraph separators, the annotation marks and the blank braille
+/// pattern. The emoji selectors ([`is_emoji_selector`]) are not among them.
+///
+/// Stricter than [`is_invisible`], which also holds for the names of profiles that are on disk already.
+pub fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}'..='\u{1160}' | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
+            | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0D}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D159}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}'
+    )
+}
+
 /// Free text: `min` to `max` characters, no control and no [`is_invisible`] characters, and not blank when
 /// `min` is 1 or more.
 pub fn valid_text(s: &str, min: usize, max: usize) -> bool {
@@ -75,6 +95,33 @@ mod tests {
         ] {
             assert!(!valid_text(bad, 0, 64), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn unseen_characters_are_more_than_the_invisible_ones_and_emoji_stay_whole() {
+        for c in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{200D}',
+            '\u{202E}',
+            '\u{2028}',
+            '\u{2064}',
+            '\u{206F}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{FE00}',
+            '\u{FFA0}',
+            '\u{E0041}',
+        ] {
+            assert!(is_unseen(c), "{c:?}");
+        }
+        for c in ['a', ' ', '\u{2764}', '\u{FE0F}', '\u{0301}', '\u{1F600}'] {
+            assert!(!is_unseen(c), "{c:?}");
+        }
+        // Names on disk are not held to it.
+        assert!(valid_text("soft\u{00AD}ware", 1, 64));
     }
 
     #[test]

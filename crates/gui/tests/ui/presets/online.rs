@@ -1,4 +1,4 @@
-//! The online presets: a fake GitHub, with jobs that run when the test lets them.
+//! The presets other people shared: a fake GitHub, with jobs that run when the test lets them.
 
 use std::{
     cell::{Cell, RefCell},
@@ -10,7 +10,7 @@ use std::{
 
 use effects::{Compositor, KeyGrid};
 use gui::{
-    MatchUi, PickerUi, PresetUi, PresetsShow, PresetsUi, Screen,
+    MatchUi, PickerUi, PresetUi, PresetsShow, PresetsUi, Screen, SettingsUi,
     app::LookState,
     online::{Backend, Env, Msg},
 };
@@ -18,26 +18,27 @@ use led_core::{
     KeyEvent, KeyId, KeyState,
     ipc::Request,
     preset::{Preset, PresetId},
+    preset_builtin::BUILTIN_COUNT,
     preset_index::{Index, frame_hex},
 };
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 use super::{
     changes_the_keyboard,
-    samples::{board, card, card_line, go_to, on_board, open},
+    samples::{SHARED, board, card, card_line, card_of, go_to, on_board, open},
 };
 use crate::support::{
+    advance,
     catalog::{
         self as fixture, DAWN, FakeNet, INDEX_URL, NUMPAD_GLOW, Published, SUNRISE, TIDE, TWILIGHT,
         file_url,
     },
     daemon::{Ctx, paint_keys},
-    go, nav, press_key, render, settle, shot, shot_both,
+    error, go, nav, press_key, render, settle, shot, shot_both,
 };
 
 type Jobs = Rc<RefCell<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
-const ONLINE: i32 = 2;
 const HOUR: u64 = 3_600;
 
 pub struct Online {
@@ -50,27 +51,47 @@ pub struct Online {
 }
 
 impl Online {
-    /// The page of the online presets in a run of the app that has asked for nothing yet.
-    fn start() -> Self {
-        let c = on_board("60he-plus-ansi", &[]);
+    /// The Presets page in the first run of the app.
+    pub fn start() -> Self {
         let net = Arc::new(FakeNet::default());
         let mut published = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, TWILIGHT, DAWN]);
         for entry in &mut published.index.presets {
             entry.frame = picture(&published.files[&entry.id.to_string()]);
         }
         net.put(&published);
+        let clock = Rc::new(Cell::new(1_800_000_000));
+        Self::on(on_board("60he-plus-ansi", &[]), net, published, clock)
+    }
+
+    fn on(c: Ctx, net: Arc<FakeNet>, published: Published, clock: Rc<Cell<u64>>) -> Self {
         let on = Self {
             c,
             net,
             published,
             jobs: Rc::default(),
             inbox: Arc::default(),
-            clock: Rc::new(Cell::new(1_800_000_000)),
+            clock,
         };
         on.enable();
         go_to(&on.c, Screen::Presets);
-        on.ui().invoke_source_picked(ONLINE);
         on
+    }
+
+    /// The next run of the app on the same computer.
+    fn next_run(&self) -> Self {
+        let c = Ctx::with_host(self.c.host.clone());
+        {
+            let mut fake = c.fake.borrow_mut();
+            fake.layout = board("60he-plus-ansi");
+            fake.devices = crate::support::daemon::devices();
+        }
+        c.pump();
+        Self::on(
+            c,
+            self.net.clone(),
+            fixture::publish(&[]),
+            self.clock.clone(),
+        )
     }
 
     /// Gives the app its network, as at every start of it: what is in the cache folder stays.
@@ -90,16 +111,43 @@ impl Online {
         ));
     }
 
-    /// The page with its list, asked for by the button.
+    /// The shared presets, after a yes.
     fn listed() -> Self {
         let on = Self::start();
-        on.ui().invoke_empty_clicked();
+        on.ui().invoke_answered(true);
         on.run();
+        on.ui().invoke_whose_picked(SHARED);
         on
     }
 
+    /// A yes to a list of 1000: of what is built in, with other names and in other colours of the same length.
+    pub fn list_a_thousand(&self) {
+        let builtin = led_core::preset_builtin::builtin();
+        let made: Vec<(String, String)> = (0..1000)
+            .map(|i| {
+                let (_, json) = &builtin[i * 7 % builtin.len()];
+                let mut preset = Preset::parse(json, 64 * 1024).unwrap();
+                preset.name = format!("Shared {i:04}");
+                preset.meta.author = Some(format!("person {}", i % 90));
+                let id = format!("{}/shared-{i:04}", preset.kind.as_str());
+                (id, preset.to_json().unwrap())
+            })
+            .collect();
+        let made: Vec<_> = made.iter().map(|(i, j)| (i.as_str(), j.as_str())).collect();
+        let mut published = fixture::publish(&made);
+        for entry in &mut published.index.presets {
+            // The keys of a 60 % keyboard: 1000 whole pictures would not fit the limit of the list.
+            entry.frame = picture(&published.files[&entry.id.to_string()]);
+            entry.frame.truncate(6 * 61);
+        }
+        self.net.put(&published);
+        self.ui().invoke_answered(true);
+        self.run();
+    }
+
+    /// In the folder of the computer, so that the next run finds it.
     fn dir(&self) -> std::path::PathBuf {
-        self.c.files().join("online-presets")
+        self.c.host.dir.path().join("online-presets")
     }
 
     fn ui(&self) -> PresetsUi<'_> {
@@ -149,8 +197,7 @@ impl Online {
     }
 
     fn button_works(&self, name: &str) -> bool {
-        let at = card(&self.c, name) as usize;
-        self.ui().get_cards().row_data(at).unwrap().action_enabled
+        card_of(&self.c, name).action_enabled
     }
 
     fn later(&self, secs: u64) {
@@ -187,71 +234,167 @@ fn id(s: &str) -> PresetId {
     s.parse().unwrap()
 }
 
+/// The question of the network: until a yes the app makes no request at all, whatever is opened or pressed.
 #[test]
-fn nothing_is_asked_before_the_button_and_the_list_once() {
+fn nothing_is_requested_before_a_yes() {
     let on = Online::start();
     let ui = on.ui();
-    settle();
-    on.run();
-    assert_eq!(on.net.total(), 0, "looking at the page asks for nothing");
-    assert_eq!(ui.get_show(), PresetsShow::Empty);
-    assert_eq!(ui.get_empty_title(), "Presets other people made");
-    assert_eq!(ui.get_empty_main(), "Show online presets");
-    assert!(!ui.get_filterable());
-    shot_both("presets-online-ask", &on.c.window);
+    let quiet = |what: &str| {
+        settle();
+        on.run();
+        assert_eq!(on.net.total(), 0, "{what}");
+    };
+    quiet("the page");
+    assert!(ui.get_ask());
+    assert_eq!(ui.get_show(), PresetsShow::Cards, "the others are there");
+    assert_eq!(ui.get_total(), BUILTIN_COUNT as i32);
+    shot_both("presets-ask", &on.c.window);
+    crate::support::resize(900, 600);
+    shot_both("presets-ask-900x600", &on.c.window);
+    crate::support::resize(crate::support::WIDTH, crate::support::HEIGHT);
     ui.invoke_refresh();
-    on.run();
-    assert_eq!(on.net.total(), 0, "nor does F5");
+    quiet("F5");
+    ui.invoke_whose_picked(SHARED);
+    assert!(!ui.get_ask() && !ui.get_filterable());
+    assert_eq!(ui.get_empty_title(), "Presets that other people shared");
+    assert_eq!(ui.get_empty_main(), "Show them");
+    quiet("the page of the shared ones");
+    shot_both("presets-ask-shared", &on.c.window);
+    ui.invoke_refresh();
+    quiet("F5 there");
+    open(&on.c, "effect/candy");
+    on.detail().invoke_step(1);
+    quiet("a preset");
+    go_to(&on.c, Screen::Settings);
+    quiet("Settings");
 
-    // The button asks. Until the list is here, Stop goes back to the question.
-    ui.invoke_empty_clicked();
-    assert_eq!(on.net.total(), 0, "the request is the worker's");
-    assert_eq!(ui.get_show(), PresetsShow::Waiting);
-    assert_eq!(ui.get_band(), "Getting the online list");
-    assert_eq!(ui.get_band_action(), "Stop");
+    // No is remembered, and the question does not come back; the page of the shared ones still offers it.
+    go_to(&on.c, Screen::Presets);
+    ui.invoke_whose_picked(0);
+    ui.invoke_answered(false);
+    assert!(!ui.get_ask());
+    quiet("No thanks");
+    let next = on.next_run();
     settle();
-    shot_both("presets-online-waiting", &on.c.window);
+    next.run();
+    assert_eq!(on.net.total(), 0, "nor in the next run");
+    assert!(!next.ui().get_ask());
+    next.ui().invoke_whose_picked(SHARED);
+    assert_eq!(next.ui().get_empty_main(), "Show them");
+}
+
+#[test]
+fn a_yes_holds_and_the_list_is_fetched_when_the_page_opens_and_it_is_old() {
+    let on = Online::start();
+    let ui = on.ui();
+    ui.invoke_answered(true);
+    assert_eq!(on.net.total(), 0, "the request is the worker's");
+    assert_eq!(ui.get_band(), "Getting the list of shared presets");
+    assert_eq!(ui.get_band_action(), "Stop");
+    ui.invoke_whose_picked(SHARED);
+    assert_eq!(ui.get_show(), PresetsShow::Waiting);
+    shot_both("presets-waiting", &on.c.window);
+
+    // Stop holds until it is asked for again, and is no "No".
     ui.invoke_band_clicked();
     on.run();
-    assert_eq!(ui.get_empty_main(), "Show online presets");
-    assert!(
-        ui.get_cards().row_count() == 0,
-        "the late answer is ignored"
-    );
-
+    assert_eq!(ui.get_empty_main(), "Get them");
+    assert_eq!(ui.get_total(), 0, "the late answer is ignored");
     let before = on.net.count(INDEX_URL);
     ui.invoke_empty_clicked();
     on.run();
     assert_eq!(on.net.count(INDEX_URL), before + 1);
-    let names = ["Sunrise", "Dawn", "Numpad glow", "Tide", "Twilight"];
-    assert_eq!(on.c.app.preset_card_names().len(), names.len());
+    let names = ["Dawn", "Numpad glow", "Sunrise", "Tide", "Twilight"];
+    assert_eq!(on.c.app.preset_card_names(), names);
     for name in names {
         assert_eq!(on.state(name), "Idle", "no file was fetched");
     }
-    assert_eq!(
-        (ui.get_count().as_str(), ui.get_band().as_str()),
-        ("5 presets", "")
-    );
-    assert_eq!(card_line(&on.c, "Sunrise"), "Warm light over a calm base.");
-    assert_eq!(
-        card_line(&on.c, "Numpad glow"),
-        "2 keys don't fit your 60HE+"
-    );
+    assert_eq!(ui.get_count(), "5 presets");
+    assert!(ui.get_band().is_empty());
+    assert_eq!(card_line(&on.c, "Sunrise"), "by kiko");
+    assert_eq!(card_line(&on.c, "Numpad glow"), "2 keys don't fit");
+    shot_both("presets-shared", &on.c.window);
+    ui.invoke_whose_picked(0);
+    assert_eq!(ui.get_total(), BUILTIN_COUNT as i32 + 5, "one wall");
+    crate::support::resize(1920, 1080);
+    shot_both("presets-1920x1080", &on.c.window);
+    crate::support::resize(crate::support::WIDTH, crate::support::HEIGHT);
     settle();
-    shot_both("presets-online", &on.c.window);
 
-    // While it is fresh it is not fetched again; an hour later it is, once.
+    // While it is fresh it is not fetched again; an hour later it is, once, and the page says nothing of it. Other
+    // screens and the page of one preset never ask.
     let asked = on.net.count(INDEX_URL);
-    let again = || {
+    let since = |on: &Online| on.net.count(INDEX_URL) - asked;
+    let visit = |on: &Online| {
         go_to(&on.c, Screen::Lighting);
         go_to(&on.c, Screen::Presets);
+        assert!(on.ui().get_band().is_empty());
         on.run();
-        on.net.count(INDEX_URL) - asked
+        since(on)
     };
-    assert_eq!(again(), 0);
+    assert_eq!(visit(&on), 0);
     on.later(HOUR + 1);
-    assert_eq!(again(), 1);
-    assert_eq!(again(), 1);
+    go_to(&on.c, Screen::Lighting);
+    open(&on.c, "effect/candy");
+    on.run();
+    assert_eq!(since(&on), 0);
+    assert_eq!(visit(&on), 1);
+    assert_eq!(visit(&on), 1);
+
+    // The next run has the answer and the list; Settings has a switch for it.
+    let next = on.next_run();
+    next.run();
+    assert_eq!(since(&on), 1, "the list is fresh");
+    assert_eq!(next.ui().get_total(), BUILTIN_COUNT as i32 + 5);
+    let settings = next.c.window.global::<SettingsUi>();
+    go_to(&next.c, Screen::Settings);
+    assert!(settings.get_shared());
+    shot_both("settings-online", &next.c.window);
+    settings.invoke_shared_toggled(false);
+    assert!(!settings.get_shared());
+    go_to(&next.c, Screen::Presets);
+    next.later(3 * HOUR);
+    next.ui().invoke_refresh();
+    next.run();
+    assert_eq!(since(&on), 1);
+    assert_eq!(
+        next.ui().get_total(),
+        BUILTIN_COUNT as i32,
+        "kept, not shown"
+    );
+}
+
+/// New presets come in above: what is in view stays there, and so does the focus.
+#[test]
+fn a_new_list_does_not_move_what_is_in_view() {
+    let on = Online::listed();
+    let ui = on.ui();
+    ui.invoke_whose_picked(0);
+    settle();
+    for _ in 0..9 {
+        press_key(&on.c.window, Key::DownArrow);
+    }
+    press_key(&on.c.window, Key::RightArrow);
+    settle();
+    let focused = || on.c.app.preset_card_names()[ui.get_stop() as usize].clone();
+    let (name, place) = (focused(), ui.get_place());
+    assert!(ui.get_held() && place < -194.0, "{place}");
+    let mut published = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, TWILIGHT, DAWN]);
+    for entry in &mut published.index.presets {
+        entry.added = Some("2027-01-10".into());
+    }
+    on.net.put(&published);
+    ui.invoke_refresh();
+    on.run();
+    settle();
+    assert_eq!(on.c.app.preset_card_names()[0], "Dawn");
+    assert_eq!(focused(), name);
+    assert!(ui.get_held());
+    let rows = (ui.get_place() - place) / ui.get_step();
+    assert_eq!(rows, -1.0, "five more: a row of four, and one");
+    press_key(&on.c.window, Key::Return);
+    on.c.pump();
+    assert_eq!(on.detail().get_title(), name.as_str());
 }
 
 #[test]
@@ -281,7 +424,10 @@ fn a_preset_that_stays_open_is_downloaded_and_one_passed_over_is_not() {
         (1, 0)
     );
     assert!(ui.get_main_enabled());
-    assert_eq!(ui.get_by(), "kiko");
+    assert_eq!(
+        (ui.get_by().as_str(), ui.get_by_count().as_str()),
+        ("kiko", "5 presets")
+    );
 
     // The Presets tab of the picker lists what was downloaded, not what the list only names.
     go(&on.c.window, Screen::Picker);
@@ -297,10 +443,10 @@ fn a_preset_that_stays_open_is_downloaded_and_one_passed_over_is_not() {
     assert!(offered.contains(&name) && !offered.contains(&"Tide".to_owned()));
 
     // It is downloaded once, also when the app starts again.
-    on.enable();
-    open(&on.c, &format!("online/effect/{}", name.to_lowercase()));
+    let next = on.next_run();
+    open(&next.c, &format!("online/effect/{}", name.to_lowercase()));
     settle();
-    on.run();
+    next.run();
     assert_eq!(on.net.count(&file), 1);
 }
 
@@ -373,11 +519,12 @@ fn without_a_connection_the_kept_list_stays_and_what_is_not_here_waits() {
     on.run();
     let band = "Can't reach GitHub. These are the presets from your last visit, 2 days ago.";
     assert_eq!(ui.get_band(), band);
+    assert_eq!(card_line(&on.c, "Twilight"), "Needs a connection");
     assert_eq!(ui.get_band_action(), "Try again");
     assert_eq!(on.c.app.preset_card_names().len(), 5);
     assert!(!on.button_works("Twilight"));
     settle();
-    shot_both("presets-online-offline", &on.c.window);
+    shot_both("presets-offline", &on.c.window);
 
     let asked = on.net.total();
     on.use_card("Twilight");
@@ -407,78 +554,137 @@ fn without_a_connection_the_kept_list_stays_and_what_is_not_here_waits() {
     assert_eq!(ui.get_band(), "");
 }
 
+/// Without a network the kept list is there at once, and says how old it is.
 #[test]
-fn a_kept_list_is_not_shown_before_the_button_and_then_at_once() {
+fn a_kept_list_shows_at_once_in_the_next_run() {
     let on = Online::listed();
-    // Another run of the app, with no network at all.
-    let next = Online {
-        c: on_board("60he-plus-ansi", &[]),
-        net: Arc::new(FakeNet::default()),
-        published: fixture::publish(&[]),
-        jobs: Rc::default(),
-        inbox: Arc::default(),
-        clock: on.clock.clone(),
-    };
-    copy_dir(&on.dir(), &next.dir());
-    next.later(3 * HOUR);
-    next.net.set_offline(true);
-    next.enable();
-    go_to(&next.c, Screen::Presets);
-    next.ui().invoke_source_picked(ONLINE);
-    next.run();
-    assert_eq!(next.net.total(), 0);
-    assert_eq!(next.ui().get_empty_main(), "Show online presets");
-    next.ui().invoke_empty_clicked();
-    assert_eq!(
-        next.c.app.preset_card_names().len(),
-        5,
-        "the kept list, at once"
-    );
-    assert_eq!(next.ui().get_band(), "Getting the online list");
+    on.net.set_offline(true);
+    on.later(3 * HOUR);
+    let next = on.next_run();
+    next.ui().invoke_whose_picked(SHARED);
+    assert_eq!(next.c.app.preset_card_names().len(), 5);
+    assert_eq!(next.ui().get_band(), "", "the refresh is silent");
     next.run();
     let band = next.ui().get_band();
     assert!(band.ends_with("from your last visit, 3 h ago."), "{band}");
-    // Stop with a list keeps it.
-    next.ui().invoke_band_clicked();
-    assert_eq!(next.ui().get_band_action(), "Stop");
-    next.ui().invoke_band_clicked();
-    next.run();
-    assert_eq!(next.c.app.preset_card_names().len(), 5);
+    next.ui().invoke_whose_picked(1);
+    assert_eq!(next.ui().get_band(), "", "Lampkey's own need no network");
 }
 
-/// The files in the cache are read on a worker: the entry is listed at once and gets its preset when that is done.
+/// The files in the cache are read on a worker when something needs them, not all at start: the entry is listed at
+/// once from the index, and gets its preset when its card comes into view or the picker opens.
 #[test]
-fn the_downloaded_presets_are_read_behind_the_list() {
+fn the_downloaded_presets_are_read_when_they_are_needed() {
     let on = Online::listed();
     on.use_card("Sunrise");
     on.run();
     assert_eq!(on.state("Sunrise"), "Ready");
-    // Another run of the app, with the same cache.
-    let next = Online {
-        c: on_board("60he-plus-ansi", &[]),
-        net: on.net.clone(),
-        published: fixture::publish(&[]),
-        jobs: Rc::default(),
-        inbox: Arc::default(),
-        clock: on.clock.clone(),
-    };
-    copy_dir(&on.dir(), &next.dir());
-    next.enable();
+    // The shared ones have no day in this list: they stand far below what is in view of "All".
+    let next = on.next_run();
+    next.run();
     assert_eq!(next.state("Sunrise"), "Cached");
+    next.ui().invoke_whose_picked(SHARED);
     next.run();
     assert_eq!(next.state("Sunrise"), "Ready");
+
+    let third = on.next_run();
+    third.run();
+    assert_eq!(third.state("Sunrise"), "Cached");
+    go(&third.c.window, Screen::Picker);
+    third.run();
+    assert_eq!(third.state("Sunrise"), "Ready");
 }
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for file in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
-        let to = to.join(file.file_name());
-        if file.file_type().unwrap().is_dir() {
-            copy_dir(&file.path(), &to);
-        } else {
-            std::fs::copy(file.path(), to).unwrap();
+/// A no holds for what is on the disk too: nothing shared is listed, opened or offered, and a damaged file in the
+/// cache is not fetched again.
+#[test]
+fn consent_taken_back_leaves_the_cache_alone() {
+    let on = Online::listed();
+    for name in ["Tide", "Twilight"] {
+        on.use_card(name);
+        on.run();
+    }
+    let tide = id("effect/tide");
+    let sha = &on.published.index.find(&tide).unwrap().sha256;
+    let file = on.dir().join("files").join(format!("{sha}.json"));
+    std::fs::write(file, "damaged").unwrap();
+
+    let next = on.next_run();
+    next.run();
+    go_to(&next.c, Screen::Settings);
+    next.c
+        .window
+        .global::<SettingsUi>()
+        .invoke_shared_toggled(false);
+    let asked = on.net.total();
+    let opened = next.c.app.open_preset("online/effect/tide");
+    next.detail().invoke_sub_clicked();
+    settle();
+    next.run();
+    assert_eq!(on.net.total(), asked, "a request without a yes");
+    assert!(!opened);
+
+    go_to(&next.c, Screen::Presets);
+    next.run();
+    assert_eq!(next.ui().get_total(), BUILTIN_COUNT as i32);
+    go(&next.c.window, Screen::Picker);
+    next.run();
+    settle();
+    let picker = next.c.window.global::<PickerUi>();
+    picker.invoke_pick_tab(1);
+    for role in 0..4 {
+        picker.invoke_pick_chip(role);
+        settle();
+        for card in picker.get_cards().iter() {
+            assert!(
+                card.name != "Twilight" && card.name != "Tide",
+                "{}",
+                card.name
+            );
         }
     }
+    assert_eq!(on.net.total(), asked);
+}
+
+/// "Fits my keyboard" places the keys of every preset: over several passes, so that no frame waits for all of them.
+#[test]
+fn fits_my_keyboard_over_a_thousand_takes_more_than_one_pass() {
+    let on = Online::start();
+    // Every other one paints a key of the numpad, which a 60 % keyboard lacks.
+    let made: Vec<(String, String)> = (0..1000)
+        .map(|i| {
+            let other = if i % 2 == 0 { "KeyA" } else { "Numpad1" };
+            let json = format!(
+                r##"{{ "schema": 2, "kind": "effect", "name": "Keys {i:04}",
+  "layout": {{ "id": "wooting/two-he-iso" }}, "brightness": 1.0,
+  "layers": [ {{ "effect": {{ "type": "paint", "keys": {{ "KeyW": "#ffffff", "{other}": "#ffffff" }} }} }} ] }}"##
+            );
+            (format!("effect/keys-{i:04}"), json)
+        })
+        .collect();
+    let made: Vec<_> = made.iter().map(|(i, j)| (i.as_str(), j.as_str())).collect();
+    let mut published = fixture::publish(&made);
+    for entry in &mut published.index.presets {
+        entry.frame.truncate(6 * 8);
+    }
+    on.net.put(&published);
+    let ui = on.ui();
+    ui.invoke_answered(true);
+    on.run();
+    ui.invoke_whose_picked(SHARED);
+    assert_eq!(ui.get_total(), 1000);
+
+    ui.invoke_fits_toggled();
+    assert!(ui.get_total() <= 100, "one pass placed {}", ui.get_total());
+    assert_eq!(ui.get_show(), PresetsShow::Cards, "not \"nothing matches\"");
+    for _ in 0..2000 {
+        if ui.get_total() == 500 {
+            break;
+        }
+        advance(20);
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(ui.get_total(), 500);
 }
 
 #[test]
@@ -522,11 +728,13 @@ fn a_damaged_file_says_so_and_can_be_had_again() {
     assert_eq!(page.get_sub_action(), "Try again");
     shot_both("preset-online-damaged", &on.c.window);
     go_to(&on.c, Screen::Presets);
-    assert_eq!(card_line(&on.c, "Twilight"), damaged);
+    assert_eq!(card_line(&on.c, "Twilight"), "Damaged. Try again later");
+    assert!(!on.button_works("Twilight"));
 
-    // Use tries again, and puts it on the keyboard when the file is good.
+    // Its page tries again, and the button there puts it on the keyboard when the file is good.
     on.net.serve(&file_url("effect/twilight"), good);
-    on.use_card("Twilight");
+    open(&on.c, "online/effect/twilight");
+    page.invoke_main_clicked();
     on.run();
     let key = "online/effect/twilight".to_owned();
     assert_eq!(on.c.app.look_head().state, LookState::Preset { key });
@@ -546,20 +754,32 @@ fn a_preset_for_a_newer_app_says_which_and_cannot_be_used() {
     newer.frame = picture(DAWN.1.as_bytes());
     newer.app = Some("9.4.0".into());
     on.net.put(&published);
-    on.ui().invoke_empty_clicked();
+    on.ui().invoke_answered(true);
     on.run();
-    let needs = "Needs Lampkey 9.4.0 or newer";
-    assert_eq!(card_line(&on.c, "Dawn"), needs);
-    assert!(!on.button_works("Dawn") && on.button_works("Tide"));
+    let dawn = card_of(&on.c, "Dawn");
+    assert_eq!(
+        (dawn.line.as_str(), dawn.action.as_str()),
+        ("Needs Lampkey 9.4", "Update")
+    );
+    // The button leads to the newer Lampkey, and the keyboard stays as it is.
     on.use_card("Dawn");
     assert!(!changes_the_keyboard(&on.run()));
+    assert!(on.c.host.links.borrow()[0].ends_with("/releases/latest"));
     open(&on.c, "online/effect/dawn");
     let page = on.detail();
-    assert!(!page.get_main_enabled() && !page.get_save_enabled());
+    assert!(!page.get_save_shown() && !page.get_try_shown());
+    assert_eq!(page.get_main(), "Get Lampkey 9.4");
     assert_eq!(
-        (page.get_main_tip().as_str(), page.get_fit().as_str()),
-        (needs, "Needs a newer Lampkey")
+        (page.get_fit_label().as_str(), page.get_fit().as_str()),
+        ("Needs", "Lampkey 9.4")
     );
+    assert!(
+        page.get_sub()
+            .starts_with("Made with Lampkey 9.4. You have ")
+    );
+    page.invoke_main_clicked();
+    assert_eq!(on.c.host.links.borrow().len(), 2);
+    assert!(!changes_the_keyboard(&on.run()));
     settle();
     shot_both("preset-online-newer", &on.c.window);
 }
@@ -572,12 +792,15 @@ fn no_list_at_all_says_why() {
     on.net.missing(INDEX_URL);
     ui.invoke_refresh();
     on.run();
-    assert_eq!(ui.get_empty_title(), "No online presets yet");
-    assert!(ui.get_band().is_empty() && ui.get_empty_main().is_empty());
+    assert_eq!(ui.get_empty_title(), "Nobody has shared one yet");
+    assert!(ui.get_band().is_empty());
+    assert_eq!(ui.get_empty_main(), "Share a look");
+    settle();
+    shot_both("presets-nobody-yet", &on.c.window);
     go_to(&on.c, Screen::Lighting);
     go_to(&on.c, Screen::Presets);
     on.run();
-    assert_eq!(ui.get_empty_title(), "No online presets yet");
+    assert_eq!(ui.get_empty_title(), "Nobody has shared one yet");
 
     // No network, then a list this app cannot read, then a good one.
     on.net.set_offline(true);
@@ -586,12 +809,15 @@ fn no_list_at_all_says_why() {
     assert_eq!(ui.get_empty_title(), "Can't reach GitHub");
     assert_eq!(ui.get_empty_main(), "Try again");
     settle();
-    shot_both("presets-online-no-connection", &on.c.window);
+    shot_both("presets-no-connection", &on.c.window);
     on.net.set_offline(false);
     on.net.serve(INDEX_URL, b"<html>".to_vec());
     ui.invoke_empty_clicked();
     on.run();
-    assert_eq!(ui.get_empty_title(), "The online list can't be read");
+    assert_eq!(
+        ui.get_empty_title(),
+        "The list of shared presets can't be read"
+    );
     on.net.put(&on.published);
     ui.invoke_empty_clicked();
     on.run();
@@ -636,9 +862,136 @@ fn a_late_file_of_an_older_list_is_not_kept() {
     assert!(stored(&new_sha) && !stored(&old_sha));
 }
 
+impl Online {
+    /// The list again, saying that `name` is by someone else than its file says: the id and the hash stay.
+    fn relabel(&self, name: &str) {
+        let mut index = self.published.index.clone();
+        let entry = index.presets.iter_mut().find(|e| e.name == name).unwrap();
+        entry.author = Some("someone else".into());
+        self.net
+            .serve(INDEX_URL, index.to_json().unwrap().into_bytes());
+    }
+
+    /// Runs the next job and keeps its answer back.
+    fn held_answer(&self) -> Msg {
+        self.next_job().expect("a job is queued")();
+        let answer = self.inbox.lock().unwrap().pop_back();
+        answer.expect("the job answered")
+    }
+}
+
+/// A preset in memory passed the check against one entry of the list: another entry has not seen it.
+#[test]
+fn a_preset_in_memory_is_checked_again_when_its_entry_changes() {
+    let on = Online::listed();
+    for name in ["Tide", "Twilight"] {
+        on.use_card(name);
+        on.run();
+        assert_eq!(on.state(name), "Ready");
+    }
+    on.relabel("Tide");
+    on.ui().invoke_refresh();
+    on.run();
+    assert_ne!(on.state("Tide"), "Ready");
+    assert_eq!(on.state("Twilight"), "Ready", "its entry is the same");
+}
+
+#[test]
+fn a_cached_file_read_for_an_older_entry_is_not_taken() {
+    let on = Online::listed();
+    on.use_card("Sunrise");
+    on.run();
+    let next = on.next_run();
+    next.run();
+    assert_eq!(next.state("Sunrise"), "Cached");
+    next.ui().invoke_whose_picked(SHARED);
+    let late = next.held_answer();
+    assert!(matches!(late, Msg::Cached(_)), "{late:?}");
+    on.relabel("Sunrise");
+    next.ui().invoke_refresh();
+    next.run();
+    next.c.app.online_msg(late);
+    assert_ne!(next.state("Sunrise"), "Ready");
+}
+
+#[test]
+fn a_download_for_an_older_entry_is_not_taken() {
+    let on = Online::listed();
+    open(&on.c, "online/effect/twilight");
+    settle();
+    let late = on.held_answer();
+    assert!(matches!(late, Msg::Downloaded { .. }), "{late:?}");
+    on.relabel("Twilight");
+    on.ui().invoke_refresh();
+    on.run();
+    on.c.app.online_msg(late);
+    assert_ne!(on.state("Twilight"), "Ready");
+}
+
+/// The file that keeps the answer.
+#[cfg(windows)]
+fn answer_file(on: &Online) -> std::path::PathBuf {
+    on.c.host.dir.path().join("data").join("shared-presets.txt")
+}
+
+#[cfg(windows)]
+fn take_the_yes_back(on: &Online) {
+    go_to(&on.c, Screen::Settings);
+    let settings = on.c.window.global::<SettingsUi>();
+    settings.invoke_shared_toggled(false);
+    assert!(!settings.get_shared());
+}
+
+/// The yes on the disk must not count again after a restart.
+#[cfg(windows)]
+#[test]
+fn a_no_that_cannot_be_written_takes_the_old_yes_away() {
+    let on = Online::listed();
+    let file = answer_file(&on);
+    let mut locked = std::fs::metadata(&file).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(&file, locked).unwrap();
+    assert!(std::fs::write(&file, "no").is_err());
+    take_the_yes_back(&on);
+    let next = on.next_run();
+    next.run();
+    assert!(next.ui().get_ask(), "it is asked again");
+    assert_eq!(next.ui().get_total(), BUILTIN_COUNT as i32);
+}
+
+/// Held by another program so that it can be read, and neither written nor deleted.
+#[cfg(windows)]
+#[test]
+fn a_no_that_cannot_be_kept_is_said_and_holds_until_the_app_closes() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const SHARE_READ: u32 = 1;
+    let on = Online::listed();
+    let file = answer_file(&on);
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ)
+        .open(&file)
+        .unwrap();
+    assert!(std::fs::remove_file(&file).is_err());
+    take_the_yes_back(&on);
+    assert_eq!(
+        error(&on.c.window),
+        "Couldn't save your no. Next time, turn Shared presets off again in Settings."
+    );
+    let asked = on.net.total();
+    on.later(2 * HOUR);
+    go_to(&on.c, Screen::Presets);
+    on.ui().invoke_refresh();
+    on.run();
+    assert_eq!(on.net.total(), asked);
+    on.ui().invoke_whose_picked(0);
+    assert_eq!(on.ui().get_total(), BUILTIN_COUNT as i32);
+    drop(held);
+}
+
 /// The list the repository publishes can be read, and what of it is built in is not shown twice.
 #[test]
-fn a_list_of_built_in_presets_has_nothing_new() {
+fn a_built_in_preset_of_the_list_is_there_once() {
     let on = Online::start();
     let list = concat!(env!("CARGO_MANIFEST_DIR"), "/../../presets/index.json");
     let json = std::fs::read_to_string(list).unwrap();
@@ -648,11 +1001,14 @@ fn a_list_of_built_in_presets_has_nothing_new() {
         .retain(|e| e.id == id("effect/candy") || e.id == id("profile/aurora"));
     on.net
         .serve(INDEX_URL, index.to_json().unwrap().into_bytes());
-    on.ui().invoke_empty_clicked();
+    on.ui().invoke_answered(true);
     on.run();
     assert_eq!(on.ui().get_band(), "");
-    assert_eq!(on.ui().get_empty_title(), "Nothing new online");
-    assert!(on.ui().get_empty_main().is_empty());
+    assert_eq!(on.ui().get_total(), BUILTIN_COUNT as i32);
+    on.ui().invoke_whose_picked(SHARED);
+    assert_eq!(on.ui().get_empty_title(), "Nobody has shared one yet");
+    on.ui().invoke_empty_other_clicked();
+    assert_eq!(on.ui().get_total(), BUILTIN_COUNT as i32, "Lampkey's own");
 }
 
 #[test]
@@ -676,12 +1032,15 @@ fn a_very_long_list_makes_only_the_cards_near_the_view() {
     }
     on.net.put(&published);
     let ui = on.ui();
+    ui.invoke_whose_picked(SHARED);
     let made = ui.get_made();
-    ui.invoke_empty_clicked();
+    ui.invoke_answered(true);
     on.run();
     render();
+    settle();
     assert_eq!(ui.get_count(), "2000 presets");
     assert!(ui.get_made() - made <= 24, "{} cards", ui.get_made() - made);
+    assert!(ui.get_cards().row_count() <= 24);
     // End makes the last card, which did not exist, and it has the focus: Up then steps from it.
     go_to(&on.c, Screen::Lighting);
     go_to(&on.c, Screen::Presets);
@@ -701,5 +1060,5 @@ fn a_very_long_list_makes_only_the_cards_near_the_view() {
         "{} cards",
         ui.get_made() - made
     );
-    shot("presets-online-long-dark");
+    shot("presets-long-end-dark");
 }

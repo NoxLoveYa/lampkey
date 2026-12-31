@@ -20,6 +20,7 @@ impl Session {
     /// `profile` is the look on the keyboard as it is now (its id and name are not read). The first edit of a preset
     /// in use keeps it.
     pub fn edit(&mut self, profile: Profile, now: Instant) -> Vec<Out> {
+        self.end_try();
         match self.current.clone() {
             Current::Look(id) => self.edit_look(id, profile, now),
             Current::Making(seq) => {
@@ -199,30 +200,40 @@ impl Session {
         self.done()
     }
 
-    /// Sends the unsaved changes of the look on the keyboard, one preview at a time.
+    /// Sends what the keyboard should show besides the saved look, one preview at a time.
     pub(super) fn preview(&mut self) {
-        let Current::Look(id) = &self.current else {
+        if !self.online || !matches!(self.current, Current::Look(_)) {
             return;
-        };
-        let Some(draft) = self.drafts.get(id).filter(|_| self.live && self.online) else {
-            return;
+        }
+        let Some(shown) = self.to_show() else {
+            return self.take_back();
         };
         if self.previews > 0 {
             self.preview_again = true;
             return;
         }
-        let edited = draft.edited.clone();
+        self.tried = self.trying.is_some();
         self.previews += 1;
-        let tag = Tag::Preview(edited.id.clone());
-        self.send(Request::PreviewProfile(edited), tag);
+        let tag = Tag::Preview(shown.id.clone());
+        self.send(Request::PreviewProfile(shown), tag);
     }
 
     pub(super) fn previewed(&mut self, id: ProfileId, response: Response) {
+        let mut ended = false;
         if let Response::Error(why) = response {
             log::debug!("preview refused: {why}");
-            self.send(Request::ListProfiles, Tag::Refused { id, why });
+            if self.trying.take().is_some() {
+                ended = true;
+                self.changed = true;
+                self.say(Notice::Failed(format!(
+                    "Couldn't show it on your keyboard: {why}"
+                )));
+            } else {
+                self.send(Request::ListProfiles, Tag::Refused { id, why });
+            }
         }
         self.previews = self.previews.saturating_sub(1);
+        self.preview_again |= ended;
         if self.previews == 0 && std::mem::take(&mut self.preview_again) {
             self.preview();
         }
@@ -244,6 +255,7 @@ impl Session {
         }
         self.preview_again = false;
         if self.live {
+            self.tried = false;
             self.send(Request::RevertProfile, Tag::Revert);
         }
     }
@@ -252,6 +264,7 @@ impl Session {
 
     /// Save, or "Save to My looks" for a preset in use.
     pub fn save(&mut self) -> Vec<Out> {
+        self.end_try();
         self.retry_refused();
         match self.current.clone() {
             Current::Look(id) if self.in_use.get(&id).is_none() => self.save_look(id),
@@ -414,6 +427,7 @@ impl Session {
     }
 
     pub fn undo_changes(&mut self) -> Vec<Out> {
+        self.end_try();
         match self.current.clone() {
             Current::Look(id) => {
                 if let Some(draft) = self.drafts.get(&id).cloned() {

@@ -38,6 +38,11 @@ pub fn valid_timestamp(s: &str) -> bool {
     fields(s).is_some()
 }
 
+/// `2026-12-20`: the day of a [`valid_timestamp`].
+pub fn valid_date(s: &str) -> bool {
+    valid_timestamp(&format!("{s}T00:00:00Z"))
+}
+
 /// `(year, month, day, hour, minute, second)` of a well-shaped time stamp, when the numbers are plausible.
 fn fields(s: &str) -> Option<[i64; 6]> {
     let num = |r: std::ops::Range<usize>| -> Option<i64> {

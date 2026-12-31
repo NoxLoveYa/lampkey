@@ -15,8 +15,10 @@ export global PresetUi {
     in property <bool> save-shown;
     in property <bool> save-enabled;
     in property <string> save-tip;
-    // "Use" or "Customise"; empty for a file that can't be read.
+    // "Use", "Customise" or "Get Lampkey 1.4"; empty for a file that can't be read.
     in property <string> main;
+    // It leads out of the window.
+    in property <bool> main-leads;
     in property <bool> main-enabled;
     in property <string> main-tip;
 
@@ -29,19 +31,31 @@ export global PresetUi {
     in property <[color]> dots;
     // "+4": the colours without a dot.
     in property <string> more;
+    // "Your keyboard", or "Needs" when it needs a newer Lampkey.
+    in property <string> fit-label;
     in property <string> fit-icon;
     in property <string> fit;
     // Some of its keys don't fit: Choose keys places them, when it can.
     in property <bool> misfit;
     in property <bool> can-place;
     in property <string> by;
+    // "4 presets" of the same person, and the name leads to them; empty when nobody is named.
+    in property <string> by-count;
+
+    // "Show it on my keyboard": not for one that is there, or that can't be used.
+    in property <bool> try-shown;
+    in property <bool> try-enabled;
+    in property <string> try-tip;
+    in property <bool> trying;
 
     in property <bool> on-keyboard;
     in property <bool> saved;
-    in property <[string]> moods;
-    // What there is to know before it is used.
-    in property <string> note;
-    // There is another preset to step to.
+    in property <[string]> tags;
+    // What there is to know: what trying it does, what its missing keys do. The short one is for a narrow row.
+    in property <string> line;
+    in property <string> line-short;
+    // "2 of 83", and whether there is another preset to step to.
+    in property <string> position;
     in property <bool> steps;
 
     callback sub-clicked();
@@ -49,7 +63,9 @@ export global PresetUi {
     callback save();
     callback main-clicked();
     callback place();
-    callback mood-picked(int);
+    callback try-toggled(bool);
+    callback tag-picked(int);
+    callback by-clicked();
     // -1 the one before, 1 the next.
     callback step(int);
 }

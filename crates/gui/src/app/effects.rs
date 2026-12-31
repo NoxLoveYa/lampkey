@@ -8,7 +8,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use super::{
     App, CoverGroup,
     area::{Area, on},
-    layer_presets::{layers_of, named_by_choice},
+    layer_presets::{named_by_choice, offered},
     layers, sync_model,
 };
 use crate::{
@@ -133,9 +133,12 @@ fn preset_offers<'a>(
 ) -> Vec<Offer> {
     let search = filter.search.to_lowercase();
     let mut offers: Vec<Offer> = Vec::new();
-    for preset in entries.filter_map(Entry::preset) {
+    for entry in entries {
+        let Some(preset) = entry.preset() else {
+            continue;
+        };
         let card = preset_list::Card::of(preset);
-        for (name, of_preset) in layers_of(preset) {
+        for (name, of_preset) in offered(entry) {
             let kind = of_preset.effect.kind();
             let found = search.split_whitespace().all(|word| {
                 card.found(word) || name.to_lowercase().contains(word) || means(kind, word)
@@ -269,6 +272,8 @@ impl Area for Picker {
             };
             s.effects.filter = Filter::of(role);
         }
+        // Its cards of presets, and the names they give a layer, need the files.
+        app.online_load(|_| true);
         app.show_offers();
         app.with_picker(|ui| ui.set_called(ui.get_stop()));
     }
@@ -385,8 +390,7 @@ impl App {
                 let kind = now.map(|l| l.effect.kind());
                 (effect_offers(&filter.search, colors, kind), true)
             } else {
-                let mut presets = of_tab().filter_map(Entry::preset);
-                let any = presets.any(|p| !layers_of(p).is_empty());
+                let any = of_tab().any(|e| !offered(e).is_empty());
                 (preset_offers(&filter, of_tab(), now), any)
             };
             let groups = pages(&filter, offers);
@@ -706,8 +710,14 @@ mod tests {
             source: Source::Yours,
             file: None,
             title: name.into(),
-            item: Ok(Preset::from_layer(layer, name, Meta::default(), None)),
+            item: Ok(std::sync::Arc::new(Preset::from_layer(
+                layer,
+                name,
+                Meta::default(),
+                None,
+            ))),
             online: None,
+            day: None,
         }
     }
 
@@ -745,7 +755,8 @@ mod tests {
         let ripple = thumbs::demo_layer(EffectKind::Ripple);
         let ground = thumbs::demo_layer(EffectKind::Static);
         let mut stack = entry("Night", &ripple);
-        stack.item.as_mut().unwrap().layers = vec![ripple, drift, ground.clone()];
+        let preset = std::sync::Arc::make_mut(stack.item.as_mut().unwrap());
+        preset.layers = vec![ripple, drift, ground.clone()];
         let entries = [entry("Plain", &ground), stack];
         let offers = preset_offers(&searching(""), entries.iter(), None);
         let names = |role: Role| -> Vec<String> {

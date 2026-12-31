@@ -19,6 +19,7 @@ pub mod draw;
 pub mod effect_list;
 mod geometry;
 pub mod host;
+mod hue;
 mod keymap;
 mod layer_view;
 mod legend;
@@ -29,7 +30,6 @@ pub mod preset_list;
 mod presets;
 pub mod preview;
 pub use presets::{ReadYours, Yours};
-mod reference_layout;
 pub mod roles;
 pub mod sample;
 pub mod sdk;
@@ -39,22 +39,17 @@ mod switches;
 mod thumbs;
 mod worker;
 
-slint::include_modules!();
 pub use app::CoverGroup;
-
-/// The window as the kit sees it (`nuk::Glue`).
-mod glue {
-    // The theme and reduced motion the kit reads go to a global nothing reads: `ui/tokens.slint`.
-    use crate::{Frame, KitTokens as Tokens, MainWindow, ResizeEdge, Shell};
-
-    nuk::glue!(MainWindow);
-}
+/// What `ui/` makes: the window, its globals and its structs.
+pub use window::*;
 
 use app::{App, Tag};
 use client::{Client, Incoming};
 pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 
 const REPO_URL: &str = "https://github.com/NoxLoveYa/lampkey";
+/// Where a newer Lampkey is.
+const NEWEST_URL: &str = "https://github.com/NoxLoveYa/lampkey/releases/latest";
 const LICENSE: &str = "MIT OR Apache-2.0";
 const RESTART: &str = "Restart Lampkey: the running tray app is a different version";
 /// How long the end of the GUI waits for the daemon to answer the last edits.

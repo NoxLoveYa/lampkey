@@ -38,6 +38,9 @@ export component StageScreen inherits KitStage {
     out property <length> unit: board.unit;
     public function focus-stage() { board.focus(); }
 
+    // Room the screen takes under its head, for a second line there: the keyboard begins that much lower.
+    in property <length> below-head;
+
     // The light begins under the head and is gone just below the edge of the dock.
     property <length> over: Tokens.low ? 36px : 90px;
     property <length> under: 8px;
@@ -47,9 +50,9 @@ export component StageScreen inherits KitStage {
         property <int> px-under: round(root.under / 1phx);
 
         x: 0px;
-        y: root.stage-top - self.px-over * 1phx;
+        y: root.stage-top + root.below-head - self.px-over * 1phx;
         width: parent.width;
-        height: root.stage-height + (self.px-over + self.px-under) * 1phx;
+        height: root.stage-height - root.below-head + (self.px-over + self.px-under) * 1phx;
         picture: Stage.picture;
         board-x: Stage.board-x;
         board-y: Stage.board-y;

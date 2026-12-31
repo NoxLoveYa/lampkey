@@ -7,7 +7,7 @@
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "equaliser", "speed": 1, "direction": "right",
-                  "colors": ["#e8ff3a", "#5ae020", "#0a8a3a"] } },
+                  "colors": ["#e8ff3a", "#5ae020", "#0a8a3a"], "settings": { "beat": 95, "bounce": 75 } } },
     { "effect": { "type": "static",
                   "colors": ["#0a6a30"] }, "brightness": 0.15 }
   ]

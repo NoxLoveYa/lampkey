@@ -472,7 +472,8 @@ crates/brands/             the list of brands, their layout files packed        
 crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
 crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, widestring, nuk-desktop, dirs, interprocess, log
 crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, catalog, log
-crates/gui/                .slint files, IPC client, install dialog                           deps: core, brands, effects, catalog, platform, slint, nuk
+crates/gui/                .slint files, IPC client, install dialog                           deps: core, brands, effects, catalog, platform, window, slint, nuk
+crates/window/             the code generated from the .slint files of crates/gui, only that  deps: slint, nuk
 installer/                 bin "lampkey-setup": the installer's window and its Inno Setup scripts     deps: nuk, nuk-desktop, slint
 xtask/                     sign-catalog, size check, release packaging
 scripts/measure-idle.ps1
@@ -491,12 +492,12 @@ scripts/measure-idle.ps1
 
 ## 10. Build and release
 
-- Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`.
+- Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`. `gui` and `i-slint-core` are at 3, for the drawing of every frame. The generated code of the window is in `crates/window`, so that it stays at `"s"` (2026-12-30: exe 23.2 MB instead of 27.3 MB, the same time per frame).
 - `#![windows_subsystem = "windows"]`. The app manifest declares PerMonitorV2 DPI awareness and common controls v6 (needed by `muda` menus). Icon and manifest are embedded with `winresource`.
 - Size: no hard target (owner decision 2026-12-20); keep it reasonable. CI fails above 25 MB only to catch egregious growth. Runtime RAM/CPU targets still apply.
 - CI (GitHub Actions):
   - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build of the app, size check, upload artifact.
-  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog -p brands -p 'provider-*'`, the preset, layout and switch checks, plus `cargo check --workspace` without the installer's window (Windows only), which keeps the code cross-ready. It warns when the catalog is not signed.
+  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog -p brands -p 'provider-*' -p xtask`, the preset, layout and switch checks, plus `cargo check --workspace` without the installer's window (Windows only), which keeps the code cross-ready. It warns when the catalog is not signed.
   - Both jobs start together.
   - The windows job also builds the installer (`scripts/installer.ps1`), so a broken script fails CI.
 - Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `lampkey-<ver>-windows-x64.zip` (portable), `lampkey-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It fails for an unsigned catalog before it builds. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.

@@ -1,13 +1,14 @@
-//! What the strip and the Presets page read of a preset (`docs/DESIGN.md` 5.1 and 5.7): the strip's twelve, search,
-//! moods, and the line of its card.
+//! What the strip and the Presets page read of a preset (`docs/DESIGN.md` 5.1 and 5.7): the strip's twelve, its facts,
+//! and the tags that have a word on screen.
 
 use led_core::{
-    Layer, Role,
+    APP_VERSION, ProfileId, Role,
     preset::{Kind, Preset, effect_kind_of_type},
     preset_index::IndexEntry,
+    preset_motion::Motion,
 };
 
-use crate::{LayerRole, roles};
+use crate::{LayerRole, hue::Hues, roles};
 
 pub const WARM_WHITE: &str = "effect/warm-white";
 
@@ -54,21 +55,19 @@ pub struct Card {
     pub tags: Vec<String>,
     /// The effects of its layers, as the screens name them, each once.
     pub effects: Vec<String>,
-    pub typing: bool,
-    /// Something in it moves without a key press.
-    pub moves: bool,
+    pub motion: Motion,
     /// What it is made of, from the ground up; empty when the online list does not say.
     pub parts: Vec<LayerRole>,
     /// It has no base: it is made to lie on a look (`roles::lies_over`).
     pub over: bool,
-    /// The most colours one layer has.
-    pub colors: usize,
+    pub hues: Hues,
     /// Made by a newer Lampkey: its version, empty when unknown.
     pub needs: Option<String>,
 }
 
 impl Card {
     pub fn of(preset: &Preset) -> Self {
+        let id = ProfileId::new("preset").expect("a valid id");
         let mut effects = Vec::new();
         for layer in &preset.layers {
             let name = layer.effect.kind().label().to_owned();
@@ -83,21 +82,15 @@ impl Card {
             author: preset.meta.author.clone(),
             tags: preset.meta.tags.clone(),
             effects,
-            typing: preset.layers.iter().any(Layer::needs_input),
-            moves: roles::moves(&preset.layers),
+            motion: preset.motion(),
             parts: roles::made_of(&preset.layers),
             over: roles::lies_over(&preset.layers),
-            colors: preset
-                .layers
-                .iter()
-                .filter_map(|l| l.effect.colors().map(<[_]>::len))
-                .max()
-                .unwrap_or(0),
+            hues: Hues::of(&preset.profile(id).summary().colors),
             needs: None,
         }
     }
 
-    /// An online preset that is not downloaded: the index has no layers, so typing and motion are what its tags say.
+    /// An online preset that is not downloaded. An index from before it told how a preset moves has only its tags.
     pub fn of_index(entry: &IndexEntry) -> Self {
         let effect = entry.effect.as_deref().and_then(effect_kind_of_type);
         let role = effect.map(|kind| kind.role());
@@ -112,22 +105,35 @@ impl Card {
                 .map(|kind| kind.label().to_owned())
                 .into_iter()
                 .collect(),
-            typing: tagged("reactive"),
-            moves: tagged("animated") || tagged("ambient"),
+            motion: entry.motion.unwrap_or(if tagged("reactive") {
+                Motion::Reacts
+            } else if tagged("animated") || tagged("ambient") {
+                Motion::Moves
+            } else {
+                Motion::Still
+            }),
             parts: role.map(roles::of).into_iter().collect(),
             over: matches!(role, Some(Role::Animated | Role::Reactive)),
-            colors: entry.colors.len(),
+            hues: Hues::of(&entry.colors),
             needs: entry.needs_newer_app().then(|| {
                 let version = entry.app.as_deref().unwrap_or_default();
-                version.trim_start_matches("led-setter-").to_owned()
+                above_this(version)
             }),
         }
     }
 
-    /// Search over name, description, author, tags and effects.
+    pub fn typing(&self) -> bool {
+        self.motion == Motion::Reacts
+    }
+
+    /// Whether the search finds it by its name, description, author, a tag or an effect.
     pub fn found(&self, search: &str) -> bool {
-        let needle = search.trim().to_lowercase();
-        [
+        self.words().contains(&search.trim().to_lowercase())
+    }
+
+    /// All the search looks at, in lower case, a line each.
+    pub fn words(&self) -> String {
+        let texts: Vec<&str> = [
             Some(&self.name),
             self.description.as_ref(),
             self.author.as_ref(),
@@ -136,70 +142,47 @@ impl Card {
         .flatten()
         .chain(&self.tags)
         .chain(&self.effects)
-        .any(|text| text.to_lowercase().contains(&needle))
+        .map(String::as_str)
+        .collect();
+        texts.join("\n").to_lowercase()
     }
 }
 
-/// The moods of the filter menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mood {
-    Calm,
-    Warm,
-    Cool,
-    Colourful,
-}
+/// The tags that have a word on screen, in this order: under a preset, and to choose from when one is shared. Others
+/// are only found by the search.
+pub const TAGS: [(&str, &str); 8] = [
+    ("calm", "Calm"),
+    ("warm", "Warm"),
+    ("cool", "Cool"),
+    ("neon", "Neon"),
+    ("pastel", "Pastel"),
+    ("colourful", "Colourful"),
+    ("dark", "Dark"),
+    ("gaming", "Gaming"),
+];
 
-impl Mood {
-    pub const ALL: [Mood; 4] = [Mood::Calm, Mood::Warm, Mood::Cool, Mood::Colourful];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Mood::Calm => "Calm",
-            Mood::Warm => "Warm",
-            Mood::Cool => "Cool",
-            Mood::Colourful => "Colourful",
-        }
-    }
-
-    pub fn has(self, card: &Card) -> bool {
-        let tagged = |tag: &str| card.tags.iter().any(|t| t == tag);
-        match self {
-            Mood::Calm => tagged("calm"),
-            Mood::Warm => tagged("warm"),
-            Mood::Cool => tagged("cool"),
-            // Besides the tag, the bright categories and a layer of many colours (the rainbows) count.
-            Mood::Colourful => {
-                tagged("neon") || tagged("pastel") || tagged("colourful") || card.colors >= 5
-            }
-        }
-    }
-}
-
-/// The line under a card's name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CardLine {
-    /// "Needs Lampkey 0.4 or newer" (empty: "a newer Lampkey"); Use is disabled.
-    Needs(String),
-    /// The button becomes Customise.
-    OnKeyboard,
-    /// "7 keys don't fit your 60HE".
-    KeysDontFit(usize),
-    /// The description, or the author.
-    Text(String),
-}
-
-/// First match wins. `homeless`: the painted keys this keyboard has no place for (`presets::to_map`).
-pub fn card_line(card: &Card, on_keyboard: bool, homeless: usize) -> CardLine {
-    if let Some(version) = &card.needs {
-        CardLine::Needs(version.clone())
-    } else if on_keyboard {
-        CardLine::OnKeyboard
-    } else if homeless > 0 {
-        CardLine::KeysDontFit(homeless)
+/// The version of `app` as a person says it, when it is above this one: a preset can need a newer Lampkey and not say
+/// which.
+pub fn above_this(app: &str) -> String {
+    let parts = |version: &str| -> Vec<u32> {
+        let parts = plain_version(version).split('.');
+        parts.map(|p| p.parse().unwrap_or(0)).collect()
+    };
+    let version = plain_version(app);
+    // Text of a stranger: a version is short.
+    let sound = version.len() <= 12 && version.chars().all(|c| c.is_ascii_digit() || c == '.');
+    if sound && parts(app) > parts(APP_VERSION) {
+        version.to_owned()
     } else {
-        let author = || card.author.as_ref().map(|by| format!("By {by}"));
-        CardLine::Text(card.description.clone().or_else(author).unwrap_or_default())
+        String::new()
     }
+}
+
+/// "1.4" of `led-setter-1.4.0`, as `meta.app` has it.
+pub fn plain_version(app: &str) -> &str {
+    let version = app.trim_start_matches("led-setter-");
+    let short = version.strip_suffix(".0");
+    short.filter(|v| v.contains('.')).unwrap_or(version)
 }
 
 #[cfg(test)]
@@ -224,44 +207,39 @@ mod tests {
     }
 
     #[test]
-    fn search_and_moods() {
+    fn search_looks_at_the_words_of_a_preset_and_what_it_is_made_of() {
         let candy = card("effect/candy");
         assert!(candy.found(" CAND") && candy.found("Lampkey") && candy.found(""));
         assert!(!candy.found("zzz"));
         assert!(candy.found("pastel") && candy.found("wave"), "tag, effect");
-        assert!(Mood::Colourful.has(&candy) && Mood::Colourful.has(&card("effect/rainbow")));
-        assert!(!Mood::Colourful.has(&card(WARM_WHITE)) && Mood::Warm.has(&card(WARM_WHITE)));
-        assert!(card("profile/frost").typing && !candy.typing);
+        assert!(card("profile/frost").typing() && !candy.typing());
     }
 
     #[test]
-    fn an_index_entry_moves_by_its_tags() {
-        let moves = |tag: &str| {
+    fn a_version_is_said_short() {
+        assert_eq!(plain_version("led-setter-1.4.0"), "1.4");
+        assert_eq!(plain_version("1.4.2"), "1.4.2");
+        assert_eq!(plain_version("2.0"), "2.0");
+        assert_eq!(plain_version(""), "");
+        assert_eq!(above_this("led-setter-99.4.0"), "99.4");
+        assert_eq!(above_this(APP_VERSION), "");
+        assert_eq!(above_this("led-setter-99<b>"), "");
+    }
+
+    #[test]
+    fn an_index_entry_moves_as_it_says_or_else_by_its_tags() {
+        let motion = |tag: &str, said: Option<&str>| {
             let entry: IndexEntry = serde_json::from_value(serde_json::json!({
                 "id": "effect/x", "kind": "effect", "name": "X", "tags": [tag], "schema": 2,
-                "size": 1, "sha256": "", "colors": [], "frame": ""
+                "size": 1, "sha256": "", "colors": [], "frame": "", "motion": said
             }))
             .unwrap();
-            Card::of_index(&entry).moves
+            Card::of_index(&entry).motion
         };
-        assert!(moves("animated") && moves("ambient"));
-        assert!(!moves("calm"));
-    }
-
-    #[test]
-    fn the_card_line_takes_the_first_that_applies() {
-        let mut card = card("profile/wasd-focus");
-        let description = card.description.clone().unwrap();
-        assert_eq!(card_line(&card, false, 0), CardLine::Text(description));
-        assert_eq!(card_line(&card, false, 7), CardLine::KeysDontFit(7));
-        assert_eq!(card_line(&card, true, 7), CardLine::OnKeyboard);
-        card.needs = Some("0.4".into());
-        assert_eq!(card_line(&card, true, 7), CardLine::Needs("0.4".into()));
-        card.needs = None;
-        card.description = None;
-        assert_eq!(
-            card_line(&card, false, 0),
-            CardLine::Text("By Lampkey".into())
-        );
+        assert_eq!(motion("animated", None), Motion::Moves);
+        assert_eq!(motion("ambient", None), Motion::Moves);
+        assert_eq!(motion("reactive", None), Motion::Reacts);
+        assert_eq!(motion("calm", None), Motion::Still);
+        assert_eq!(motion("reactive", Some("still")), Motion::Still);
     }
 }

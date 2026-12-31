@@ -1,0 +1,117 @@
+name: preset-check
+
+# Checks the presets shared through the form "Share a preset" that wait for an answer, and answers on their issues
+# (docs/PRESETS.md 9). A timer starts it, not a stranger: what is opened costs no runner and no request until then, and
+# a run takes 3 at most. The text of an issue is a stranger's: no step puts it into a script or an expression. `check`
+# runs repo code on it with a read-only token; `reply` can write to issues and runs no code of the repository.
+on:
+  # GitHub often starts a timer late, and switches it off after 60 days without activity in the repository.
+  schedule:
+    - cron: "13,43 * * * *"
+  # By hand, for someone with write access: one issue, or empty for what the timer does.
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The number of one issue to check, or empty
+        type: number
+
+permissions: {}
+
+# As where index-bot saves the cache: a variable of cargo that differs gives another cache key.
+env:
+  CARGO_TERM_COLOR: always
+
+# One run at a time, by hand or by the timer: two would answer the same issue. `queue: max` keeps every waiting one
+# (GitHub keeps only the newest by default), so a timer run does not drop one asked for by hand.
+concurrency:
+  group: preset-check
+  queue: max
+
+jobs:
+  waiting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      issues: ${{ steps.pick.outputs.issues }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASKED: ${{ inputs.issue }}
+        run: bash .github/scripts/preset/waiting.sh
+
+  check:
+    needs: waiting
+    if: needs.waiting.outputs.issues != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      id: ${{ steps.files.outputs.artifact-id }}
+      url: ${{ steps.files.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Restored from what index-bot saved; this workflow never saves one.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: xtask
+          save-if: false
+      # A build or a folder of presets that is broken is no preset's fault: the job ends here and nothing is answered.
+      - run: cargo run --locked -p xtask -- presets check
+      - name: The waiting presets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUES: ${{ needs.waiting.outputs.issues }}
+          OUT: ${{ runner.temp }}/out
+        run: bash .github/scripts/preset/check.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: files
+        with:
+          name: preset-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  reply:
+    needs: [waiting, check]
+    strategy:
+      fail-fast: false
+      matrix:
+        issue: ${{ fromJSON(needs.waiting.outputs.issues) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ matrix.issue.number }}
+      ISSUE_ID: ${{ matrix.issue.id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.check.outputs.id }}
+          path: ${{ runner.temp }}/in
+          merge-multiple: true
+      - name: Answer
+        env:
+          IN: ${{ runner.temp }}/in/${{ matrix.issue.number }}
+          FILES: ${{ needs.check.outputs.url }}
+        run: bash .github/scripts/preset/reply.sh

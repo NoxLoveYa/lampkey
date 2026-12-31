@@ -164,7 +164,7 @@ fn a_file_larger_than_listed_is_refused_before_it_is_read_whole() {
 }
 
 #[test]
-fn a_download_reports_the_hash_it_was_started_for() {
+fn a_download_reports_the_entry_it_was_started_for() {
     let rig = Rig::new();
     rig.net.put(&published());
     rig.refresh();
@@ -174,7 +174,7 @@ fn a_download_reports_the_hash_it_was_started_for() {
         .download(1, entry.clone(), index.commit.clone(), Rig::cancel());
     let msgs = rig.inbox.lock().unwrap();
     assert!(
-        matches!(msgs.last(), Some(Msg::Downloaded { sha, .. }) if *sha == entry.sha256),
+        matches!(msgs.last(), Some(Msg::Downloaded { entry: of, .. }) if **of == entry),
         "{msgs:?}"
     );
 }
@@ -282,6 +282,26 @@ fn a_new_list_drops_the_files_it_no_longer_names() {
     assert!(kept.contains(&fixture::entry(TIDE.0, TIDE.1).sha256));
 }
 
+/// The list is shown before the file is here. One that says something else than the file, under the right hash, is
+/// a damaged preset: from the network and from the cache.
+#[test]
+fn a_file_that_is_not_as_listed_is_damaged_also_from_the_cache() {
+    let rig = Rig::new();
+    let mut published = published();
+    rig.net.put(&published);
+    rig.refresh();
+    rig.download("effect/tide").0.expect("a good file");
+    let tide: PresetId = "effect/tide".parse().unwrap();
+    let entry = published.index.presets.iter_mut().find(|e| e.id == tide);
+    entry.unwrap().name = "Calm sea".into();
+    rig.net.put(&published);
+    rig.refresh();
+    let (index, _) = rig.env.cached_index().unwrap();
+    assert!(rig.env.cached(index.find(&tide).unwrap()).is_none());
+    let (result, _) = rig.download("effect/tide");
+    assert!(matches!(result, Err(Failure::Damaged)), "{result:?}");
+}
+
 #[test]
 fn a_cancelled_download_ends_as_offline_and_keeps_nothing() {
     let rig = Rig::new();
@@ -298,6 +318,63 @@ fn a_cancelled_download_ends_as_offline_and_keeps_nothing() {
         Some(Msg::Downloaded { result, .. }) if matches!(**result, Err(Failure::Offline))
     ));
     assert!(rig.env.stored().is_empty());
+}
+
+/// GitHub as `net` has it, but the refresh is cancelled while it is answered: the list at its end, a 404 at once.
+struct CancelledMeanwhile(Arc<FakeNet>, crate::sdk::backend::Cancel);
+
+impl catalog::Transport for CancelledMeanwhile {
+    fn get(&self, url: &str) -> Result<catalog::Response, catalog::FetchError> {
+        let cancel = self.1.clone();
+        let stop = move || cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        match self.0.get(url) {
+            Ok(mut response) => {
+                response.body = Box::new(AtItsEnd(response.body, Box::new(stop)));
+                Ok(response)
+            }
+            Err(e) => {
+                stop();
+                Err(e)
+            }
+        }
+    }
+}
+
+struct AtItsEnd(Box<dyn std::io::Read + Send>, Box<dyn Fn() + Send>);
+
+impl std::io::Read for AtItsEnd {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        if n == 0 {
+            (self.1)();
+        }
+        Ok(n)
+    }
+}
+
+/// The presets were left, or Stop: what that refresh brings must not replace or clear what a newer one stored.
+#[test]
+fn a_cancelled_refresh_writes_nothing() {
+    let rig = Rig::new();
+    rig.net.put(&published());
+    rig.refresh();
+    let newer = rig.env.cached_index().unwrap();
+    for older in [Some(publish(&[TIDE])), None] {
+        match &older {
+            Some(p) => rig.net.put(p),
+            None => rig.net.missing(fixture::INDEX_URL),
+        }
+        let cancel = Rig::cancel();
+        let backend = Backend::new(
+            Arc::new(CancelledMeanwhile(rig.net.clone(), cancel.clone())),
+            rig._dir.path().join("presets"),
+            fixture::INDEX_URL.into(),
+            fixture::FILES_URL.into(),
+        );
+        job::refresh_index(&backend, &cancel, 9_000);
+        assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(rig.env.cached_index().unwrap(), newer);
+    }
 }
 
 /// Against the real repository: `cargo test -p gui -- --ignored live`. Needs a connection; until the first presets

@@ -1,7 +1,8 @@
-//! The online presets (`docs/PRESETS.md` 3 and 4.6): nothing is asked of the network before "Show online presets" is
-//! pressed; then the cached list at once, a refresh when it is missing or an hour old, a download once a preset is
-//! open for a moment or used, and how all that stands. What is fetched and checked is in `crate::online`; here is
-//! when it starts, what it changes on screen, and what stops it. Leaving the presets cancels what is running.
+//! The presets other people shared (`docs/PRESETS.md` 3): nothing is asked of the network before the person said yes,
+//! once; then the cached list at once, a refresh when it is missing or an hour old as the Presets page opens, a
+//! download once a preset is open for a moment or used, and how all that stands. What is fetched and checked is in
+//! `crate::online`; here is when it starts, what it changes on screen, and what stops it. Leaving the presets cancels
+//! what is running.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -15,20 +16,24 @@ use std::{
 
 use led_core::{
     preset::{Preset, PresetId},
-    preset_index::Index,
+    preset_index::{Index, IndexEntry},
 };
 use slint::{Timer, TimerMode};
 
 use super::App;
 use crate::{
     Screen,
-    online::{Env, Failure, IndexOutcome, Msg, entries::entries},
+    online::{
+        Env, Failure, IndexOutcome, Msg,
+        answer::{self, Answer},
+        entries::entries,
+    },
     presets::{self, Entry, Fetch},
 };
 
 /// A preset that stays open this long is downloaded; stepping through the list does not download every one.
 const DWELL: Duration = Duration::from_millis(300);
-/// A cached list younger than this is not fetched again when Online is chosen.
+/// A cached list younger than this is not fetched again when the Presets page opens.
 const FRESH_SECS: u64 = 60 * 60;
 
 /// What a download was started for: the button the person pressed, run when the file is here.
@@ -47,42 +52,69 @@ enum Status {
     Offline,
     Unreadable,
     Missing,
+    /// The person stopped it.
+    Stopped,
+}
+
+/// The list, without a copy of it for every screen that reads it.
+struct Listed {
+    commit: String,
+    presets: Vec<Arc<IndexEntry>>,
+}
+
+impl From<Index> for Listed {
+    fn from(index: Index) -> Self {
+        Self {
+            commit: index.commit,
+            presets: index.presets.into_iter().map(Arc::new).collect(),
+        }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct OnlineState {
-    index: Option<Index>,
-    /// When `index` was fetched, in unix seconds; 0 when unknown.
+    list: Option<Listed>,
+    /// When `list` was fetched, in unix seconds; 0 when unknown.
     at: u64,
     status: Status,
     refreshing: bool,
-    /// "Show online presets" was pressed. Without it nothing is fetched; it is asked again in every run.
-    asked: bool,
+    /// Without a yes nothing is fetched.
+    answer: Answer,
     /// The hashes of the files in the cache.
     stored: HashSet<String>,
     fetch: HashMap<PresetId, Fetch>,
-    loaded: HashMap<PresetId, Preset>,
-    /// The built-ins' ids: the online list hides them.
-    hide: Vec<PresetId>,
-    /// The entries of the Online group, rebuilt from the above.
-    pub(crate) entries: Vec<Entry>,
-    /// How many times `entries` was rebuilt.
-    rebuilds: u64,
+    loaded: HashMap<PresetId, Arc<Preset>>,
+    /// The cached files a worker is reading.
+    loading: HashSet<PresetId>,
+    /// The built-ins' ids: they are not listed twice.
+    hide: HashSet<PresetId>,
+    /// The entries of the shared presets, rebuilt from the above. Read them through [`OnlineState::listed`].
+    entries: Vec<Entry>,
     intent: Option<(PresetId, Intent)>,
 }
 
 impl OnlineState {
-    pub(crate) fn new(hide: Vec<PresetId>) -> Self {
+    pub(crate) fn new(hide: Vec<PresetId>, answer: Answer) -> Self {
         Self {
-            hide,
+            hide: hide.into_iter().collect(),
+            answer,
             ..Self::default()
         }
     }
 
-    /// What is not downloaded cannot be had now: the last refresh or download found no network, or Lampkey was not
-    /// asked to go online.
+    pub(crate) fn wanted(&self) -> bool {
+        self.answer == Answer::Yes
+    }
+
+    /// The shared presets, for whatever reads them: none without a yes, also when some are in the cache.
+    pub(crate) fn listed(&self) -> &[Entry] {
+        if self.wanted() { &self.entries } else { &[] }
+    }
+
+    /// What is not downloaded cannot be had now: the last refresh or download found no network, or Lampkey may not go
+    /// online.
     pub(crate) fn offline(&self) -> bool {
-        !self.asked || self.status == Status::Offline
+        !self.wanted() || self.status == Status::Offline
     }
 
     /// A button was pressed that runs when the file of `id` is here.
@@ -90,56 +122,54 @@ impl OnlineState {
         self.intent.as_ref().is_some_and(|(of, _)| of == id)
     }
 
-    /// What the page shows while Online is chosen.
+    /// How the list stands. `now` is `None` in a build without it.
     pub(crate) fn standing(&self, now: Option<u64>) -> Standing {
-        let coming = || Band {
-            text: "Getting the online list".into(),
-            action: "Stop",
-            alert: false,
+        let now = match (now, self.answer) {
+            (None, _) => return Standing::Declined,
+            (_, Answer::NotAsked) => return Standing::Ask,
+            (_, Answer::No) => return Standing::Declined,
+            (Some(now), Answer::Yes) => now,
         };
-        let Some(now) = now.filter(|_| self.asked) else {
-            return Standing::Ask;
-        };
-        let trouble = |text: String| {
-            Standing::List(Some(Band {
-                text,
-                action: "Try again",
-                alert: true,
-            }))
-        };
-        let age = age_text(now.saturating_sub(self.at));
-        match (&self.index, self.status) {
-            (Some(_), _) if self.refreshing => Standing::List(Some(coming())),
-            (None, _) if self.refreshing => Standing::Waiting(coming()),
-            (Some(_), Status::Offline) => trouble(format!(
-                "Can't reach GitHub. These are the presets from your last visit, {age}."
-            )),
-            (Some(_), Status::Unreadable) => trouble(format!(
-                "The online list can't be read. These are the presets from your last visit, {age}."
-            )),
-            (Some(_), _) => Standing::List(None),
+        let age = || age_text(now.saturating_sub(self.at));
+        match (&self.list, self.status) {
+            (None, _) if self.refreshing => Standing::Waiting,
+            (Some(_), Status::Offline) => Standing::Old {
+                offline: true,
+                age: age(),
+            },
+            (Some(_), Status::Unreadable) => Standing::Old {
+                offline: false,
+                age: age(),
+            },
+            (Some(_), _) => Standing::List,
             (None, Status::Offline) => Standing::Offline,
             (None, Status::Unreadable) => Standing::Unreadable,
             (None, Status::Missing) => Standing::Missing,
-            (None, Status::Fine) => Standing::Ask,
+            (None, Status::Fine | Status::Stopped) => Standing::Stopped,
         }
     }
 
-    /// There is a list and this app has all of it built in.
-    pub(crate) fn lists_built_in(&self) -> bool {
-        self.entries.is_empty() && self.index.as_ref().is_some_and(|i| !i.presets.is_empty())
-    }
-
     fn rebuild(&mut self) {
-        self.rebuilds += 1;
-        self.entries = match &self.index {
-            Some(index) => entries(index, &self.hide, &self.stored, &self.fetch, &self.loaded),
+        self.entries = match &self.list {
+            Some(list) => entries(
+                &list.presets,
+                &self.hide,
+                &self.stored,
+                &self.fetch,
+                &self.loaded,
+            ),
             None => Vec::new(),
         };
     }
 
+    /// The list has `entry` as it is: what a file was checked against is still what is said of it.
+    fn lists(&self, entry: &IndexEntry) -> bool {
+        let mut presets = self.list.iter().flat_map(|l| &l.presets);
+        presets.any(|e| **e == *entry)
+    }
+
     fn remote(&self, id: &PresetId) -> Option<&presets::Remote> {
-        self.entries
+        self.listed()
             .iter()
             .filter_map(|e| e.online.as_ref())
             .find(|r| &r.index.id == id)
@@ -156,27 +186,25 @@ pub(crate) struct Ctl {
     dwell: Timer,
 }
 
-/// A sentence over the cards.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Band {
-    pub text: String,
-    pub action: &'static str,
-    /// It is trouble, not news.
-    pub alert: bool,
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Standing {
     /// Lampkey was not asked to go online yet.
     Ask,
+    /// It may not, or cannot in this build.
+    Declined,
     /// The first list is on its way.
-    Waiting(Band),
-    /// There is a list, and maybe something to say about it.
-    List(Option<Band>),
+    Waiting,
+    List,
+    /// The last good list: GitHub cannot be reached, or what it sent cannot be read.
+    Old {
+        offline: bool,
+        age: String,
+    },
     // No list, because:
     Offline,
     Unreadable,
     Missing,
+    Stopped,
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 days ago".
@@ -193,8 +221,8 @@ pub(crate) fn age_text(secs: u64) -> String {
 }
 
 impl App {
-    /// The environment of the online presets; without one there are none. What is in the cache is read (no network),
-    /// so Presets can list the downloaded ones before the screen was ever opened.
+    /// The environment of the online presets; without one there are none. The cached list is read (no network), so
+    /// Presets can list the shared ones before the screen was ever opened.
     pub fn enable_online(&self, env: Env) {
         *self.online.borrow_mut() = Some(Ctl {
             env: Rc::new(env),
@@ -210,8 +238,8 @@ impl App {
         self.online.borrow().as_ref().map(|c| c.env.now())
     }
 
-    /// The cached list, its time and the presets of the files in the cache, read without the network. Nothing
-    /// changes when there is no cached list.
+    /// The cached list, its time and which files are in the cache, read without the network. Nothing changes when
+    /// there is no cached list. No preset file is read here: [`App::online_load`] does that when one is needed.
     fn online_load_cached(&self) {
         let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
             return;
@@ -223,104 +251,125 @@ impl App {
         {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
-            online.index = Some(index);
+            online.list = Some(index.into());
             online.at = at;
             online.stored = stored;
             online.rebuild();
         }
-        self.online_load_presets();
     }
 
-    /// The presets of the files in the cache are read on a worker: each entry is listed meanwhile from the index.
-    fn online_load_presets(&self) {
+    /// Reads the cached files of the shared presets `needed` picks, on a worker: each is listed from the index
+    /// meanwhile. None without a yes.
+    pub(crate) fn online_load(&self, needed: impl Fn(&PresetId) -> bool) {
         let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
             return;
         };
-        let missing: Vec<_> = {
-            let s = self.state.borrow();
-            let online = &s.presets.online;
-            let wanted = online.index.iter().flat_map(|i| &i.presets);
-            wanted
-                .filter(|e| online.stored.contains(&e.sha256) && !online.loaded.contains_key(&e.id))
-                .cloned()
-                .collect()
+        let missing: Vec<IndexEntry> = {
+            let mut s = self.state.borrow_mut();
+            let online = &mut s.presets.online;
+            let listed = online.listed().iter().filter_map(|e| e.online.as_ref());
+            let missing: Vec<_> = listed
+                .filter(|r| r.fetch == Fetch::Cached && !r.index.needs_newer_app())
+                .filter(|r| !online.loading.contains(&r.index.id) && needed(&r.index.id))
+                .map(|r| IndexEntry::clone(&r.index))
+                .collect();
+            online.loading.extend(missing.iter().map(|e| e.id.clone()));
+            missing
         };
         if !missing.is_empty() {
             env.load_cached(missing);
         }
     }
 
-    fn cached_arrived(&self, presets: Vec<(PresetId, String, Preset)>) {
+    fn cached_arrived(&self, presets: Vec<(IndexEntry, Option<Preset>)>) {
         {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
-            for (id, sha, preset) in presets {
-                // The list may name another file by now.
-                if online.remote(&id).is_some_and(|r| r.index.sha256 == sha) {
-                    online.loaded.insert(id, preset);
+            for (entry, preset) in presets {
+                online.loading.remove(&entry.id);
+                // The list may have changed since: then this was not checked against what it says now.
+                if !online.lists(&entry) {
+                    continue;
+                }
+                match preset {
+                    Some(preset) => {
+                        online.loaded.insert(entry.id, Arc::new(preset));
+                    }
+                    // A file that no longer passes is not a download.
+                    None => {
+                        online.stored.remove(&entry.sha256);
+                    }
                 }
             }
             online.rebuild();
         }
         self.sync_presets_ui();
         self.sync_offers();
+        self.share_known_changed();
     }
 
-    /// The presets opened: what is in the cache is looked at again, and the list is refreshed when Online is chosen.
+    /// The presets opened: what is in the cache is looked at again.
     pub(crate) fn online_opened(&self) {
         let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
             return;
         };
-        if self.state.borrow().presets.online.index.is_none() {
+        if self.state.borrow().presets.online.list.is_none() {
             self.online_load_cached();
         }
-        {
-            let mut s = self.state.borrow_mut();
-            let online = &mut s.presets.online;
-            online.stored = env.stored();
-            online.rebuild();
-        }
-        if self.state.borrow().presets.page.source == presets::Source::Online {
-            self.online_visit();
-        }
+        let mut s = self.state.borrow_mut();
+        let online = &mut s.presets.online;
+        online.stored = env.stored();
+        online.rebuild();
     }
 
-    /// Online is chosen: a refresh starts when the list is missing or old.
+    /// The Presets page opened: a refresh starts when the list is missing or old.
     pub(crate) fn online_visit(&self) {
         let Some(now) = self.online_now() else { return };
         let due = {
             let s = self.state.borrow();
             let online = &s.presets.online;
-            online.index.is_none() || online.at > now || now - online.at >= FRESH_SECS
+            online.list.is_none() || online.at > now || now - online.at >= FRESH_SECS
         };
         if due {
             self.online_refresh();
         }
     }
 
-    /// "Show online presets", or "Try again" on a page without a list.
-    pub(crate) fn go_online(&self) {
-        self.state.borrow_mut().presets.online.asked = true;
-        self.online_visit();
+    /// "Show them", "No thanks" and the switch in Settings: the answer holds from now on, also in the next run.
+    pub(crate) fn answer_online(&self, yes: bool) {
+        self.state.borrow_mut().presets.online.answer = if yes { Answer::Yes } else { Answer::No };
+        let kept = match self.host.data_dir() {
+            Some(dir) => answer::write(&dir, yes),
+            None => Ok(()),
+        };
+        if let Err(lost) = kept {
+            log::warn!(
+                "cannot remember the answer about shared presets: {}",
+                lost.error
+            );
+            self.show_error(if lost.old_yes {
+                "Couldn't save your no. Next time, turn Shared presets off again in Settings."
+            } else {
+                "Couldn't remember this. Lampkey will ask you again next time."
+            });
+        }
+        if !yes {
+            self.online_left();
+        } else if self.state.borrow().screen == Screen::Presets {
+            self.online_visit();
+        }
         self.sync_presets_ui();
+        self.settings_changed();
     }
 
-    /// The band's button: Stop while something is on its way, else Try again.
-    pub(crate) fn online_band_clicked(&self) {
-        if !self.state.borrow().presets.online.refreshing {
-            return self.online_refresh();
-        }
+    /// "Stop", while the first list is on its way.
+    pub(crate) fn online_stop(&self) {
         self.online_left();
-        {
-            let mut s = self.state.borrow_mut();
-            let online = &mut s.presets.online;
-            // Stopped before there was a list: back to the question.
-            online.asked = online.index.is_some();
-        }
+        self.state.borrow_mut().presets.online.status = Status::Stopped;
         self.sync_presets_ui();
     }
 
-    /// Try again and F5: fetches the list now. Nothing before Lampkey was asked to go online.
+    /// Try again and F5: fetches the list now. Nothing without a yes.
     pub(crate) fn online_refresh(&self) {
         let job = self
             .online
@@ -329,7 +378,7 @@ impl App {
             .map(|c| (c.env.clone(), c.round, c.cancel.clone()));
         {
             let mut s = self.state.borrow_mut();
-            if s.presets.online.refreshing || !s.presets.online.asked {
+            if s.presets.online.refreshing || !s.presets.online.wanted() {
                 return;
             }
             s.presets.online.refreshing = job.is_some();
@@ -377,6 +426,8 @@ impl App {
                 .and_then(|e| {
                     e.online
                         .as_ref()
+                        // This Lampkey could not use the file.
+                        .filter(|r| !r.index.needs_newer_app())
                         .map(|r| (r.index.id.clone(), r.fetch.clone()))
                 });
             (selected, s.presets.online.offline())
@@ -390,7 +441,7 @@ impl App {
                 drop(guard);
                 self.online_read_cached(&id);
             }
-            // Offline is known, or it was never asked to go online: nothing is asked meanwhile.
+            // Offline is known, or there is no yes: nothing is asked meanwhile.
             Fetch::Idle if !offline => {
                 let weak = self.me.clone();
                 ctl.dwell.start(TimerMode::SingleShot, DWELL, move || {
@@ -418,7 +469,7 @@ impl App {
             let online = &mut s.presets.online;
             match &preset {
                 Some(p) => {
-                    online.loaded.insert(id.clone(), p.clone());
+                    online.loaded.insert(id.clone(), Arc::new(p.clone()));
                 }
                 None => {
                     // A file that no longer passes is not a download.
@@ -433,12 +484,10 @@ impl App {
 
     /// Starts the download of `id` unless it is here or coming. `intent` runs when the file arrives.
     pub(crate) fn online_download(&self, id: &PresetId, intent: Option<Intent>) {
+        // None without a yes, also not one whose file is in the cache: a damaged file there is fetched again.
         let Some(remote) = self.state.borrow().presets.online.remote(id).cloned() else {
             return;
         };
-        if !self.state.borrow().presets.online.asked && remote.fetch != Fetch::Cached {
-            return;
-        }
         if matches!(remote.fetch, Fetch::Ready | Fetch::Downloading(_)) {
             if let Some(intent) = intent {
                 self.state.borrow_mut().presets.online.intent = Some((id.clone(), intent));
@@ -463,17 +512,21 @@ impl App {
         let commit = {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
+            // Once more, right before the worker that goes online.
+            if !online.wanted() {
+                return;
+            }
             online.fetch.insert(id.clone(), Fetch::Downloading(0));
             online.intent = intent.map(|i| (id.clone(), i));
             online.rebuild();
             online
-                .index
+                .list
                 .as_ref()
-                .map(|i| i.commit.clone())
+                .map(|l| l.commit.clone())
                 .unwrap_or_default()
         };
         // No guard is held while the job starts: one that answers on the spot may reach back in.
-        env.download(round, remote.index.clone(), commit, cancel);
+        env.download(round, IndexEntry::clone(&remote.index), commit, cancel);
         self.sync_presets_ui();
     }
 
@@ -526,8 +579,6 @@ impl App {
             let Some(id) = entry.and_then(|e| Some(e.online.as_ref()?.index.id.clone())) else {
                 return;
             };
-            // Pressing it asks to go online, like "Show online presets".
-            p.online.asked = true;
             p.online.fetch.remove(&id);
             p.online.rebuild();
             id
@@ -562,10 +613,9 @@ impl App {
             }
             Msg::Downloaded {
                 round,
-                id,
-                sha,
+                entry,
                 result,
-            } if Some(round) == current => self.download_arrived(&id, &sha, *result),
+            } if Some(round) == current => self.download_arrived(&entry, *result),
             _ => {}
         }
     }
@@ -579,16 +629,16 @@ impl App {
             online.refreshing = false;
             match outcome {
                 IndexOutcome::Fresh { index, at } => {
-                    // A new list may name other files: those are read again, the others stay as they are.
-                    let old = online.index.take();
-                    online.loaded.retain(|id, _| {
-                        let hash = |i: &Index| {
-                            let found = i.presets.iter().find(|e| &e.id == id);
-                            found.map(|e| e.sha256.clone())
-                        };
-                        old.as_ref().and_then(hash) == hash(&index)
-                    });
-                    online.index = Some(*index);
+                    // What is in memory was checked against its entry of the old list: where the new one says
+                    // anything else, the file is checked anew.
+                    let old = online.list.replace((*index).into());
+                    let old = old.iter().flat_map(|l| &l.presets);
+                    let changed = old.filter(|e| !online.lists(e));
+                    let changed: Vec<PresetId> = changed.map(|e| e.id.clone()).collect();
+                    for id in changed {
+                        online.loaded.remove(&id);
+                    }
+                    online.loading.clear();
                     online.at = at;
                     online.status = Status::Fine;
                     online.stored = stored;
@@ -600,7 +650,7 @@ impl App {
                 IndexOutcome::Unreadable => online.status = Status::Unreadable,
                 IndexOutcome::Missing => {
                     // The job deleted the list and its files: nothing of them is shown or remembered.
-                    online.index = None;
+                    online.list = None;
                     online.at = 0;
                     online.status = Status::Missing;
                     online.stored = stored;
@@ -610,7 +660,6 @@ impl App {
             }
             online.rebuild();
         }
-        self.online_load_presets();
         self.sync_presets_ui();
         self.online_selection_changed();
     }
@@ -639,15 +688,16 @@ impl App {
         self.download_moved(&key, pct);
     }
 
-    /// `sha` is the file the job was started for. A refresh in between may list another one under the same id: the
-    /// answer is for a file nobody asked for, so the row goes back to not downloaded and may be asked again.
-    fn download_arrived(&self, id: &PresetId, sha: &str, result: Result<Preset, Failure>) {
+    /// `entry` is what the job was started for. A refresh in between may say something else under the same id: the
+    /// answer is for what nobody asks for now, so the row goes back to not downloaded and may be asked again.
+    fn download_arrived(&self, entry: &IndexEntry, result: Result<Preset, Failure>) {
+        let id = &entry.id;
         let stale = {
             let s = self.state.borrow();
             s.presets
                 .online
                 .remote(id)
-                .is_none_or(|r| r.index.sha256 != sha)
+                .is_none_or(|r| *r.index != *entry)
         };
         if stale {
             {
@@ -667,14 +717,14 @@ impl App {
             match &result {
                 Ok(preset) => {
                     online.fetch.remove(id);
-                    online.loaded.insert(id.clone(), preset.clone());
-                    online.stored.insert(sha.to_owned());
+                    online.loaded.insert(id.clone(), Arc::new(preset.clone()));
+                    online.stored.insert(entry.sha256.clone());
                 }
                 Err(failure) => {
                     online
                         .fetch
                         .insert(id.clone(), Fetch::Failed(failure.clone()));
-                    if *failure == Failure::Offline && online.index.is_some() {
+                    if *failure == Failure::Offline && online.list.is_some() {
                         online.status = Status::Offline;
                     }
                 }
@@ -690,7 +740,7 @@ impl App {
         }
     }
 
-    /// For tests: the state words of the Online rows, `name: state` in order.
+    /// For tests: the state words of the shared presets, `name: state` in order.
     #[doc(hidden)]
     pub fn online_states(&self) -> Vec<String> {
         self.state
@@ -723,48 +773,42 @@ mod tests {
 
     fn state(listed: bool, status: Status, at: u64) -> OnlineState {
         OnlineState {
-            index: listed
-                .then(|| Index::new("2026-12-20T10:12:00Z".into(), "0".repeat(40), vec![])),
+            list: listed
+                .then(|| Index::new("2026-12-20T10:12:00Z".into(), "0".repeat(40), vec![]).into()),
             at,
             status,
-            asked: true,
+            answer: Answer::Yes,
             ..OnlineState::default()
         }
     }
 
     #[test]
-    fn nothing_shows_before_it_is_asked_to_go_online_also_not_a_kept_list() {
+    fn nothing_is_listed_or_fetched_without_a_yes_also_not_a_kept_list() {
         let mut s = state(true, Status::Fine, 900);
-        s.asked = false;
-        assert_eq!(s.standing(Some(1_000)), Standing::Ask);
-        assert!(s.offline());
-        s.asked = true;
-        assert_eq!(s.standing(Some(1_000)), Standing::List(None));
-        assert_eq!(s.standing(None), Standing::Ask, "a build without it");
+        for (answer, standing) in [
+            (Answer::NotAsked, Standing::Ask),
+            (Answer::No, Standing::Declined),
+        ] {
+            s.answer = answer;
+            assert_eq!(s.standing(Some(1_000)), standing);
+            assert!(s.offline() && s.listed().is_empty());
+        }
+        s.answer = Answer::Yes;
+        assert_eq!(s.standing(Some(1_000)), Standing::List);
+        assert_eq!(s.standing(None), Standing::Declined, "a build without it");
     }
 
     #[test]
-    fn a_kept_list_without_network_shows_how_old_it_is() {
+    fn the_last_good_list_stays_and_tells_its_age() {
         let now = 3 * 86_400;
-        let Standing::List(Some(band)) =
-            state(true, Status::Offline, now - 2 * 86_400).standing(Some(now))
-        else {
-            panic!("a list with a band");
+        let old = |status| state(true, status, now - 2 * 86_400).standing(Some(now));
+        let age = || "2 days ago".to_owned();
+        let kept = |offline| Standing::Old {
+            offline,
+            age: age(),
         };
-        assert_eq!(
-            band.text,
-            "Can't reach GitHub. These are the presets from your last visit, 2 days ago."
-        );
-        assert!(band.alert && band.action == "Try again");
-    }
-
-    #[test]
-    fn a_list_that_cannot_be_read_keeps_the_last_good_one_and_says_so() {
-        let Standing::List(Some(band)) = state(true, Status::Unreadable, 900).standing(Some(1_000))
-        else {
-            panic!("a list with a band");
-        };
-        assert!(band.text.starts_with("The online list can't be read."));
+        assert_eq!(old(Status::Offline), kept(true));
+        assert_eq!(old(Status::Unreadable), kept(false));
     }
 
     #[test]
@@ -773,17 +817,15 @@ mod tests {
         assert_eq!(of(Status::Offline), Standing::Offline);
         assert_eq!(of(Status::Unreadable), Standing::Unreadable);
         assert_eq!(of(Status::Missing), Standing::Missing);
+        assert_eq!(of(Status::Stopped), Standing::Stopped);
     }
 
     #[test]
-    fn a_list_on_its_way_can_be_stopped() {
+    fn a_refresh_is_only_seen_when_there_is_no_list_yet() {
         let mut s = state(false, Status::Fine, 0);
         s.refreshing = true;
-        let Standing::Waiting(band) = s.standing(Some(1_000)) else {
-            panic!("the first list is on its way");
-        };
-        assert!(band.action == "Stop" && !band.alert);
-        s.index = state(true, Status::Fine, 0).index;
-        assert_eq!(s.standing(Some(1_000)), Standing::List(Some(band)));
+        assert_eq!(s.standing(Some(1_000)), Standing::Waiting);
+        s.list = state(true, Status::Fine, 0).list;
+        assert_eq!(s.standing(Some(1_000)), Standing::List);
     }
 }

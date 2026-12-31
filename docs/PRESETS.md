@@ -11,11 +11,13 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 | Topic | Rule |
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
-| Base layer | Every file of `presets/` stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. What users save is free: `Preset::validate` does not ask for one. |
+| Base layer | Every built-in preset (Lampkey's own) stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. Shared and saved presets are free: neither the check nor `Preset::validate` asks them for one. |
 | Format | A preset is a profile file (schema 5 when a layer has `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
+| Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), each with the day it was added, ≤ 128 KiB in total (`BUILTIN_LIMIT`). Shared files are not embedded. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
-| Sharing | Export a file, then open a pull request. No upload, no login. |
+| Sharing | The app opens a filled GitHub issue form, a bot checks it, the owner approves it (§9). A pull request works too. No server, no login in the app. The sharer needs a GitHub account and their GitHub name is public. |
+| Licence | Everything shared is CC0. |
+| Author | `Lampkey`, in any case, spacing or lookalike letters (`is_reserved_author`), is for built-ins only. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
 | Network | GUI only, through the `catalog` crate transport. The daemon stays socket-free. |
 | IPC | No new message. The GUI uses `ImportProfile`, `GetProfile`, `PreviewProfile`, `SaveProfile`, `GetLayout`. |
@@ -117,8 +119,8 @@ presets/
 ```
 
 `slug` is `[a-z0-9-]{1,48}` and equals the file name. The preset `id` is `<kind>/<slug>`.
-Every file of the repo is a built-in today (§1.1); the gui embeds them and knows their ids, so the
-online list hides a built-in id.
+The folder holds the built-ins (§1.1) and what users shared. The gui embeds the built-ins and knows
+their ids, so the online list hides an entry with a built-in id.
 
 `index.json`:
 
@@ -131,7 +133,8 @@ online list hides a built-in id.
     { "id": "profile/tactical-wasd", "kind": "profile", "name": "Tactical WASD", "author": "rr",
       "description": "…", "tags": ["gaming"], "layers": 2, "layout": "wooting/60he-ansi",
       "keys": ["Digit1", "Escape", "KeyA"], "schema": 2, "app": "0.4.0", "size": 1288,
-      "sha256": "…64 hex", "colors": ["#ff3b3b", "#ffd23f", "#0b1430"], "frame": "0b1430ff3b3b…" }
+      "sha256": "…64 hex", "colors": ["#ff3b3b", "#ffd23f", "#0b1430"], "frame": "0b1430ff3b3b…",
+      "added": "2026-12-20", "motion": "still" }
   ]
 }
 ```
@@ -140,7 +143,16 @@ online list hides a built-in id.
   Paint and mask keys and is absent when there are none: the list can show "N keys to map"
   without downloading the file. `app` is the file's `meta.app` (absent when it has none), for
   "Needs Lampkey X" without a download.
+- `added` is the day the preset was added (UTC), for "New first". The index run takes it from the
+  list of built-ins, else from the old index, else it is the day of the run. So it needs no git
+  history (CI checks out one commit), and a preset keeps its date as long as the old index does.
+- `motion` is `still` (plain colours and paint), `moves`, or `reacts` (some visible layer answers
+  typing, whatever else moves). In the app: `Preset::motion()`, and `builtin_added(id)` for the date
+  of a built-in.
+- Both are optional fields. Lampkey 1.2.0 ignores them (`crates/core/tests/index_1_2_0.rs`).
 - **Size:** the file is compact JSON (one line), ≤ 1 MiB (`INDEX_LIMIT`), at most 2048 entries.
+  Today it is about 1.1 KiB per preset, so the 1 MiB is reached near 950 presets; the check then
+  refuses new ones.
   One entry is ≤ 16 KiB of compact JSON (`MAX_ENTRY_JSON`). `xtask presets check` and `index`
   build the index in memory and fail on any of these, so CI never publishes an index the app refuses.
 - **Reading:** a bad header, more than 2048 entries or a repeated id refuse the whole index. An
@@ -152,21 +164,35 @@ online list hides a built-in id.
   drawn from it, so the list needs no download.
 - **Fetch:** the index from `https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/presets/index.json`;
   a file from `…/lampkey/<commit>/presets/<id>.json`. The commit pin makes files immutable
-  and avoids CDN races between index and file.
-- **Download check:** limit = min(entry `size`, 64 KiB); then sha256 must match; then
-  `validate`. Any failure shows "This preset is damaged. Try again later." and keeps nothing.
+  and avoids CDN races between index and file. A redirect to another host is not followed, for the index and for a file.
+- **Download check:** limit = min(entry `size`, 64 KiB); then exactly `size` bytes; then sha256 must match; then
+  `validate`; then every field of the entry that the file says itself (name, author, description, tags, layers, effect, layout,
+  keys, `schema`, `app`, `colors`, `motion` when the entry has it) must be as in the file. `frame` and `added` are not
+  compared. A cached file is checked the same way. Any failure shows "This preset is damaged. Try again later." and keeps
+  nothing. A preset that was read is checked anew when a refresh changes its entry.
 - **Cache:** `%LOCALAPPDATA%\lampkey\presets\index.json` and `files\<sha256>.json`. Files
-  not in the current index are deleted after a successful refresh.
-- **Refresh:** only after the user presses "Show online presets". The cached list shows at once;
-  the index is fetched when there is none or it is older than 1 h. Consent lasts for one run of
-  the app, so the next run asks again. No background polling, no request at app start.
+  not in the current index are deleted after a successful refresh. A file is read when it is needed: for a card in view, an
+  opened preset, the effect picker and Share.
+- **Consent:** asked once, on the Presets page. The answer is one word, `yes` or `no`, in `%APPDATA%\lampkey\shared-presets.txt`;
+  no file or any other text means it is asked again. Settings, Online changes it. Without a yes the app makes no request for
+  presets, and nothing in the cache is shown, offered or fetched again. When the answer can't be written, it holds until the
+  app closes, the file of the old one is deleted so that it is asked again, and the app says so. When a no can't be written
+  and the old file can't be deleted either, it says to turn Shared presets off again the next time.
+- **What GitHub sees:** the internet address of the user and which files are asked for, as every website does. The app sends
+  no name, no keyboard and no look.
+- **Refresh:** after a yes, when the Presets page opens and there is no list or it is older than 1 h; at once on the yes itself,
+  Try again and F5. The cached list shows meanwhile, and nothing is said while a newer one comes. No request at app start, on other
+  screens, from the page of one preset or in the background. Leaving the presets stops what runs.
+- **Files:** a preset is downloaded when it stays open for 300 ms, or by Use and Save. One that needs a newer Lampkey is not
+  downloaded.
 - **Yours:** the GUI writes user presets to `%APPDATA%\lampkey\presets\<slug>.json`,
   atomically (temp file + rename), as the daemon writes profiles.
 
 ### CI
 
 - **PR check** (`cargo xtask presets check`, a step in `ci.yml`): size; schema; `kind` matches
-  the folder; slug matches the file name; `validate`; the base layer (§1); meta limits; layout id is known
+  the folder; slug matches the file name; `validate`; for a built-in the base layer (§1), for any
+  other file not the author `Lampkey`; meta limits; layout id is known
   (`brands::layout`); every key exists in that layout; names
   are unique; built-ins ≤ 128 KiB. Errors name the file and the field.
   `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB
@@ -174,18 +200,18 @@ online list hides a built-in id.
   the bot writes it. The symlinks of `presets/` are refused.
 - **Index** (`index-bot.yml`, shared with `switches/`, on push to `main` when `presets/**`,
   `switches/**`, the effects crate, the layout JSONs, the index code of `core` or `xtask`
-  changed, or by hand): two jobs.
+  changed, by hand, or called by `preset-release.yml`): one try is `index-once.yml`, two jobs.
   `build` has the read-only token, runs `cargo xtask presets|switches check` and `index`
-  (`--locked`) and uploads both `index.json` files. `commit` has `contents: write` and runs no cargo and no repo script: it
-  downloads the file, commits it only if it changed and pushes, retrying up to 3 times after a
-  rebase on a racing push. Every other job keeps the read-only token.
+  (`--locked`) on one commit and uploads both `index.json` files. `commit` has `contents: write` and runs no cargo and
+  no repo script: it checks out that commit and pushes the files that changed onto it. When `main` moved, the next try
+  builds again from the new `main` (three tries, then the run fails). Every other job keeps the read-only token.
 
 ### `presets/README.md` outline
 
 1. What a preset is (profile vs effect), with one screenshot.
 2. Make one: build it in Lampkey, Save as preset, Export file.
-3. Share it: fork, add the file to `profile/` or `effect/`, open a PR. CI checks it; a
-   maintainer merges; the app shows it within an hour.
+3. Share it: from the app (§9), or fork, add the file to `profile/` or `effect/`, open a PR.
+   The app shows it within an hour of the approval or merge.
 4. Rules: limits, slug, tags, one preset per PR, licence of contributions.
 5. Fix a failing check: the common errors and what they mean.
 
@@ -199,15 +225,17 @@ The screens are in [DESIGN.md](DESIGN.md): the Presets page (§5.7), one preset 
 ### 4.1 Import and export
 
 - **Import** (Presets, My looks): a preset or profile file goes into Yours. A profile file becomes a look. An effect preset stays a preset and is not a look.
-- **Export** writes the preset file as it is (built-in, yours or downloaded), for a PR.
+- **Export** writes the preset file as it is (built-in, yours or downloaded), for a PR or to keep. Sharing (9) is the easier way.
 - Sharing fields, as §2: name 1–64 characters, author 1–64 characters (optional), description ≤ 280 characters, tags ≤ 8.
 
 ### 4.2 Online failures
 
-- **No connection:** the cached list stays, with its age. "Can't reach GitHub. Online presets are the list from 2 days ago. Downloaded ones still work."
-- **Never fetched and offline:** the Online list shows "Online presets need a connection" and Retry.
-- **Index damaged or too large:** the cached index stays. "The online list could not be read. Showing the last good one."
-- **Not downloaded:** an online preset can't be used until it is downloaded.
+- **No connection:** the cached list stays, with its age, and what was downloaded works.
+- **Never fetched and offline:** the wall has the presets of this computer, and a band says that the shared ones are missing.
+- **Index damaged or too large:** the cached index stays, and the band says that the new one can't be read.
+- **Not downloaded:** a shared preset can't be used until it is downloaded: "Needs a connection".
+- **A file that fails its check:** "Damaged. Try again later" on its card, Try again on its page. Nothing of it is kept.
+
 ## 5. Key mapping
 
 ### 5.1 When
@@ -272,6 +300,268 @@ check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (featu
 
 1. Licence of `presets/`: CC0.
 2. Index publishing: bot commit of `index.json` to `main`.
-3. An online preset downloads once it stays selected for 300 ms.
+3. An online preset downloads once it stays open for 300 ms.
 4. "Fill new keys" is on by default (copy the colour of the key in the same spot).
 5. An effect preset may be a single Paint layer (it then carries a layout).
+
+## 9. Sharing from the app
+
+The screen is Share in [DESIGN.md](DESIGN.md) 5.12 (`crates/gui/src/app/share.rs`). It checks with `share_link` and
+`same_look`, rules of the bot, and with the names of the built-ins and of the cached index. Only the bot checks for
+flashing and for names that only look like another.
+
+```
+app: share_link(preset) → issue form, filled → the person presses Submit
+preset-check.yml:   every 30 minutes: who waits → check → comment with the approval line, label `checked` or `needs-fix`
+owner:              comment `/approve <code>`
+preset-publish.yml: may this account approve? → preset-release.yml:
+                    check again → commit presets/<kind>/<slug>.json → index → site → close
+```
+
+### 9.1 The link
+
+`led_core::preset::share_link(&Preset)` returns:
+
+- `ShareLink::Filled { url }`: open it. The form holds the title and the preset.
+- `ShareLink::Paste { url, text }`: the preset is too long for a link. Put `text` on the clipboard,
+  open `url` (the form with the title only) and ask the person to paste into the field "Preset".
+- `Err`: the bot would refuse it (no layout for painted keys, no layer that gives light, a brightness of 0, a character that cannot be seen,
+  the author `Lampkey`, over 64 KiB).
+
+Layers that give no light (off, or at zero strength or brightness) are left out (`for_sharing`). The text is compact
+JSON with every default left out. A link is `Filled` when the sign-in link
+GitHub builds from it (the whole link encoded again) is at most 6,800 bytes (`LOGIN_LINK_LIMIT`).
+
+- Measured on 2026-12-30, signed out: that sign-in page answered at 6,997 bytes and failed at
+  7,079; longer still, GitHub dropped the whole prefilled form.
+- Assumed: it stays so; a signed-in visitor, reported to get 8,191 bytes of the link itself, is
+  never worse off; Windows and the browser open a link of that length.
+
+### 9.2 The bot
+
+The form is `.github/ISSUE_TEMPLATE/share-preset.yml`; the bot finds its issues by the label `preset` it sets.
+Name, author, description and tags come from the preset JSON only.
+
+**The check** (`cargo xtask share`) refuses:
+
+- a CC0 box that is not ticked beside the whole sentence of the form (what stands in an HTML comment counts for no
+  field);
+- a preset `Preset::parse` or `validate_for_sharing` refuses, an unknown layout or key, an index over its limits;
+- a layer that gives no light (off, its strength or brightness 0, or a mask of no key), a preset at brightness 0, and
+  a character that cannot be seen (`text::is_unseen`);
+- the author `Lampkey` or what reads like it; the lighting of a preset there is (names and words aside); a name that
+  is, or reads like, one there is (Unicode's confusables, spaces and case aside);
+- flashing with nobody typing, or from one press or one held key, and a layer that does so on its own (below). A check
+  that is not over after 5 minutes refuses too. The answer says what flashes, when, about how many times a second, and
+  that slower or dimmer changes help.
+
+**What is played** (`effects::flash`). The preset is played at 60 frames a second on every layout the app ships and on
+its own, painted keys and masks placed as the app places them. A long run is 12 minutes, a lap of the slowest cycle a
+preset can set, and a minute more at each of an hour, a day and a week on the clock. A preset that does not answer keys
+has only the first.
+
+| Run | What the hands do | A rule broken |
+|---|---|---|
+| Nobody typing | Nothing, for a long run. | Refuses. |
+| One key on a board at rest | Each key, tapped and held for 5 seconds, each time on a fresh board and at another moment of the clock, followed until the board is at rest again, at most a minute. | Refuses. |
+| Keys one after another | One press and a minute of nothing, then each key in turn, the largest first, held for 5 seconds, one every 6 seconds, for a long run. | Warns. |
+| Typing | For a long run: 10 presses a second (along a row, across the board, on four keys), one key tapped 3 times a second, a held key, eight keys held at once. | Warns. |
+
+The line between the two: what one press or one held key causes refuses, what takes several presses is typing. The
+last two runs are played only for a preset that passed the others on every layout. **A warning** stands near the top of
+the bot's review, before the approval line, and the owner decides: it says what was done, the worst found on any
+layout (how many flashes a second, the area in cm² and about how many keys, general or red) and that nothing flashes
+without typing. It also tells the author that slower or dimmer changes would take it away, which is optional.
+
+**Each layer on its own** is played too, with nobody typing, at full brightness and strength, on the preset's layout
+and four that stand for all (full size, 60 %, split space bar, small pad): it can be taken out of the preset. A layer
+with a mask is played with it and without it, as whoever takes only its effect has it on all keys. A failure
+refuses.
+
+**The flashing rules.** [WCAG 2.3.1](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) allows
+3 general and 3 red flashes within any second, and more only while the area that flashes at the same time is at most
+0.006 steradian within any 10 degree circle of sight. It leaves out a general flash whose darker state is above 0.8;
+here it counts, as the app dims and a dimmed board has it below. On a keyboard:
+
+- The viewer is near, 50 cm from the keys and straight on: the circle has a radius of 4.4 cm, the area is 15 cm².
+- A key takes its whole place in the layout (19.05 mm a unit, 3.6 cm²), so the area is 4.1 units. A lit key's light
+  spills past its place, so **3.5 units** are taken: three keys of one unit may flash at once, four side by side may
+  not. A large key counts by its size: a space bar of 6.25 units is over the area alone, one of 2 units is not.
+- "At the same time" is not timed by WCAG, so two readings are held and either breaks the rule. Keys that each flash
+  more than 3 times within the same second add up, in step or not (so a checkerboard of keys fails, which is as bright
+  overall in every frame: its squares are far over WCAG's 0.1 degree for a fine pattern). And in each circle, the
+  area of the keys that got brighter within the last 100 ms, less the area of those that got darker, may not go over
+  the area up and then down more than 3 times a second, also when areas take turns and no key alone does. The light
+  in the circle has to go the same way, by at least what that area gains from 0.1 of luminance (or that much red).
+  Light that moves across the board, rain or stars brighten about as much as they darken and do not count. Keys that
+  darken a little would hold that difference down at full light and drop out on a dimmed board, so this is also counted
+  on the colours dimmed as the app dims them, to 90, 80, 70, 60, 50 and 40 % and to the preset's own brightness, each
+  on its own.
+- Beside WCAG: no one key may go from dark to bright more than 3 times a second by its brightest channel (0.4 of
+  full), and the board as a whole may not jump from dark to bright within 100 ms.
+
+**What the check cannot bound.** It cannot promise that a preset is safe for a person with photosensitive epilepsy:
+
+- It looks at the colours the app computes, not at what a keyboard's LEDs and keycaps make of them, for the viewer and
+  the typing above and no other.
+- It plays at 60 frames a second from the times on the clock above. The daemon runs on its own clock and renders at the
+  frame rate of the user's settings, the profile and the keyboard: other moments of the same lighting are shown.
+- It plays the preset as the whole look. A layer added to another look mixes with that look's layers, and what the
+  keyboard draws over a look (its signs) is not played.
+- Of the brightness a user sets, the steps above are counted for areas in turns, not those between them nor theirs
+  times the preset's own; the switch correction of a keyboard scales the three colour channels unequally, which is
+  not played.
+- An effect taken out of the preset is played on all keys and on its own mask, not on a mask of the user's.
+
+This is stricter than what the built-ins are held to: the brightest channel alone with typing (`no_preset_flashes`), and
+all of these rules only with nobody typing, on three keyboards and 70 seconds of the clock
+(`no_shipped_preset_flashes_with_nobody_typing`). Some of them, mostly ones that react to typing, would be warned of
+(`bass-cut` is one) or refused.
+
+The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
+
+**The answer** lists every text of that file, escaped, in one block; names the GitHub account that submitted it apart
+from the author name written in the preset; points out names that mix writing systems; shows the file; links the run's
+`preview.svg` (a picture of the keys) and `preset.json` (import it in Lampkey to try it); and gives the approval line.
+
+**Approval** is a new comment that is `/approve <code>` and nothing else, by someone with write access. The code is
+the SHA-256 of the reviewed file, so it names one version. It publishes only if, right before the push, the comment is
+unedited and still there, its author may write, the issue is this one of this repository, open, unlocked, not
+published and not closed, locked or moved since the comment, and its text is unchanged and still gives that file. The
+comment has to be the one that started the run, by the same person, not through an app. To take an approval back before
+the push, delete the comment, or close or lock the issue. The commit is made first; then the issue's history is read,
+and last the comment, the approver's permission and the issue, one request each, and the push follows. What is done
+after its request comes too late.
+Labels only show the state.
+
+**One commit.** The preset is checked and committed against one commit of `main`, and pushed with that commit as the
+one `main` must still be (`--force-with-lease`), so a `main` that moved, forward or back, is not written to: the preset
+is checked again on the new one (three tries, then the run fails). The index files are built from the head of `main`
+and pushed the same way, never rebased. The preset's commit records the issue, the approval comment, the file and its
+digest in trailers. Only a commit on the first-parent line of `main`, written and committed by the bot, with one of
+each trailer, that added that very file is such a record; two for one issue stop the run, as any failure of git or
+GitHub does. A run that died after its push goes on from that record, without the comment: use "Re-run failed
+jobs". A preset that was removed or changed since is neither put back nor called live. The site is always built from
+`main`; after "Re-run failed jobs" on an old build it is not deployed once `main` went on ("Re-run all jobs").
+
+**When.** `preset-check.yml` runs on a timer, at 13 and 43 minutes past the hour, not when an issue is opened:
+what strangers open costs no runner and no request until then. GitHub often starts a timer late, so the form, the app
+and the bot say "within about an hour", after an edit too. A run takes at most **3 presets, one an author, the one
+waiting longest first**. A preset waits when its issue is open, labelled `preset`, neither `published` nor locked, and
+the bot never answered on it, or its text was edited since the bot's last comment (a new title, a label or another
+person's comment does not count). `checked` or `needs-fix` stays on an edited issue until that run; publishing compares
+the text itself. By hand, someone with write access has any issue checked at once: Actions, preset-check, "Run
+workflow", with its number; without one it does what the timer does. Runs take turns. An answer is taken away again
+when the text was edited as it was posted, so that the next run checks the new one.
+
+**Many open issues.** A run reads two lists in one request: the 100 oldest that have neither `checked` nor `needs-fix`,
+and the 100 touched last. An answered one leaves the first list, so every new preset is reached in the end, however many
+are open. A new one has to wait for that only while more than 100 older ones are unanswered **and** more than 100 others
+were touched after it (3 a run are 144 a day at most); the owner then closes the junk, or runs the check by hand with
+its number.
+
+**Not reached.** An edited preset that was answered is not seen once 100 others were touched after it, nor on a very
+long thread, where the bot's answer is not among the last 100 comments and the edit is older than all of them. The owner
+runs the check for it by its number.
+
+**Requests.** A run with nothing to do makes one. A full one reads each of its 3 issues three times and their comments
+once (a request per 100), and writes a comment and two label changes on each: under 40 requests a run, 80 an hour, of
+the 1,000 GitHub gives the workflow's token, but for very long threads.
+
+**When a check fails.** One that ends with an error or takes over 6 minutes is answered "could not be checked", which
+counts as answered: an edit of the text tries it again. The others go on. When xtask does not build, the presets folder
+of `main` does not pass or GitHub does not give the issue, nothing is said and the next run tries.
+
+A comment starts a runner only if it begins with `/approve` and comes from an owner, member or collaborator; the
+account's write access is asked before anything is checked out.
+
+**Security:** issue and comment texts are never put into a command. Jobs that run code of the repository on them have
+a read-only token and save no cache; jobs that write run none of it, and take from the others only the expected files,
+by artifact id, with a path built from a checked kind and slug or a checked number. The shell steps are in
+`.github/scripts/preset`, tested in `xtask` against a fake `gh`.
+
+**A pull request** does not go round the check. `presets check` holds every file that is not Lampkey's own to the same
+rules as the form: layers and preset that give light, no copy of another's lighting, no name that reads like another's,
+no hidden characters, not the author `Lampkey`. With `--base REF`, as CI runs it on a pull request, it also plays the
+new and changed files for flashing: a refusal fails, a warning is printed and passes. Files that were there before are
+not played again, so CI stays quick however many there are.
+
+**The owner, before merging one that adds a preset:** CI runs the pull request's own checker. Look at "Files changed":
+only when everything there is in `presets/` was the preset checked by the checker of `main`. A pull request that also
+changes anything else gets no merge for its preset on the word of its CI (CI leaves a notice when that is `xtask/`,
+`crates/` or `.github/`, which the pull request can take out too).
+
+Never bring a contributor's commits onto `main` by a local fast-forward: use GitHub's merge or a merge commit, as the
+bot's record is known by the name on a commit of `main`'s own line.
+
+### 9.3 Owner: once, before the merge to `main`
+
+The bot is open to everyone with a GitHub account from the merge on. All commands are for PowerShell and change
+nothing that is already so.
+
+1. Make the labels, before anyone uses the form: it puts `preset` on an issue only if the label is there, and the bot
+   finds presets by it.
+
+   ```powershell
+   $repo = 'NoxLoveYa/lampkey'
+   gh label create preset    -R $repo --force --color 1d76db --description 'A shared preset'
+   gh label create checked   -R $repo --force --color 0e8a16 --description 'Passed the check, waits for the owner'
+   gh label create needs-fix -R $repo --force --color d93f0b --description 'Did not pass the check'
+   gh label create approved  -R $repo --force --color 5319e7 --description 'Approved, being published'
+   gh label create published -R $repo --force --color 0052cc --description 'In Lampkey'
+   ```
+
+2. Settings, Actions, General, Workflow permissions: "Read repository contents and packages permissions", and leave
+   "Allow GitHub Actions to create and approve pull requests" off. The workflows ask for what they need.
+
+   ```powershell
+   gh api -X PUT repos/$repo/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+   ```
+
+3. Everyone with write access can approve a preset. Look at who that is:
+
+   ```powershell
+   gh api repos/$repo/collaborators --jq '.[] | select(.permissions.push) | .login'
+   ```
+
+4. If `main` gets branch protection, the workflows' bot must be allowed to push. It pushes with
+   `--force-with-lease`, only ever one commit onto the head it names, which a rule against force pushes lets through.
+5. Watch the repository's issues (Watch, Custom, Issues) to hear of new presets.
+6. The timer runs from `main` once the workflow is there. GitHub switches it off after 60 days without activity in the
+   repository (it mails first): presets then wait with no answer until it is on again.
+
+   ```powershell
+   gh workflow enable preset-check -R $repo
+   ```
+
+### 9.4 Owner: try the whole flow
+
+1. Open `https://github.com/NoxLoveYa/lampkey/issues/new?template=share-preset.yml&title=Preset%3A%20Trial`,
+   paste the text below into "Preset", tick the box, submit.
+
+   ```json
+   {"schema":2,"kind":"effect","name":"Zz trial","brightness":1.0,"layers":[{"effect":{"type":"static","colors":["#10203f","#3f1020"]}}]}
+   ```
+
+2. The bot answers within about an hour and labels it `checked`. Not to wait, start the check by hand
+   (`gh workflow run preset-check -R $repo`). Open the files of the run, look at `preview.svg` in the folder named
+   after the issue's number.
+3. Wrong code: comment `/approve 0000000000000000000000000000000000000000000000000000000000000000`. The bot says it
+   is not the code of this preset and gives the line again. Nothing is committed.
+4. Edit after the review: copy the line, then change a colour in the issue and wait for the new answer. Post the old
+   line: not published.
+5. Post the line of the latest answer. The preset appears as `presets/effect/zz-trial.json`, the index and the site
+   are built, and the issue closes with "It is live".
+6. Rerun: in that run of `preset-publish`, "Re-run all jobs". It finds its commit, commits nothing and says nothing
+   twice.
+7. Remove it. `index-bot` then rebuilds the index; run `pages` by hand if the site should drop it at once.
+
+   ```powershell
+   git switch main
+   git pull
+   if (Test-Path presets/effect/zz-trial.json) {
+       git rm presets/effect/zz-trial.json
+       git commit -m 'chore: remove the trial preset'
+       git push
+   }
+   ```

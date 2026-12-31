@@ -14,11 +14,11 @@ use sha2::{Digest, Sha256};
 use crate::{
     color::Rgb,
     effect::{MAX_COLORS, MAX_LAYERS, MAX_NAME_CHARS},
-    index_file::{is_lower_hex, schema_of, valid_timestamp},
+    index_file::{is_lower_hex, schema_of, valid_date, valid_timestamp},
     key::KeyId,
     preset::{
-        Kind, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_known_effect_type,
-        placeholder_id, valid_layout_id,
+        Kind, Meta, Motion, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
+        is_known_effect_type, placeholder_id, valid_layout_id,
     },
     profile_file::{PROFILE_SCHEMA, schema_for},
     text::valid_text,
@@ -93,6 +93,12 @@ pub struct IndexEntry {
     /// `rrggbb` per key of the source layout (`wooting/two-he-iso` without a layout), in layout key
     /// order, at most [`MAX_FRAME_KEYS`] keys: see [`IndexEntry::frame_colors`].
     pub frame: String,
+    /// The day the preset was added, `2026-12-20`, for "New first". Absent in an index written before it was listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
+    /// Still, moves or reacts to typing. Absent like `added`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Motion>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -148,6 +154,8 @@ pub enum EntryError {
     Colors,
     #[error("`frame` must be 1 to {MAX_FRAME_KEYS} keys of 6 lower-case hex digits")]
     Frame,
+    #[error("`added` must look like 2026-12-20")]
+    Added,
     #[error("the entry is over {MAX_ENTRY_JSON} bytes of JSON")]
     TooBig,
 }
@@ -163,6 +171,9 @@ pub enum DownloadError {
     Hash,
     #[error("the file is not text")]
     NotText,
+    /// The file has the listed hash, but the list says something else of it than it says itself.
+    #[error("the file does not match what the index says of it")]
+    Listing,
     #[error("the file is {found:?} but the index says {expected:?}")]
     KindMismatch { expected: Kind, found: Kind },
     #[error("{0}")]
@@ -281,7 +292,7 @@ impl IndexEntry {
     /// The entry for a preset file, as CI writes it. `file` is the file's bytes (size and hash come
     /// from them, so they match what a download will see); `frame` holds one colour per key of the
     /// preset's layout (of `wooting/two-he-iso` without one), in layout key order. The result passes
-    /// [`IndexEntry::check`], or the first problem is returned.
+    /// [`IndexEntry::check`], or the first problem is returned. `added` is left empty: the files do not say.
     ///
     /// `schema` is written as [`schema_for`] the preset's layers (2, 3 when a key is `Space.n`, 4 with a scene or a mix mode, 5 with settings):
     /// CI refuses files of any other schema.
@@ -291,18 +302,29 @@ impl IndexEntry {
         file: &[u8],
         frame: &[Rgb],
     ) -> Result<Self, EntryError> {
-        let strip = preset.profile(placeholder_id()).summary().colors;
-        let layers = (preset.kind == Kind::Profile).then_some(preset.layers.len());
-        let effect = preset.effect_type().map(str::to_owned);
-        let keys: Vec<KeyId> = preset.used_keys().into_iter().collect();
         let entry = Self {
+            size: file.len(),
+            sha256: sha256_hex(file),
+            frame: frame_hex(frame),
+            ..Self::says(id, preset)
+        };
+        entry.check()?;
+        Ok(entry)
+    }
+
+    /// What a preset says of itself: every field of its entry that is read from it. `size`, `sha256` and `frame` are
+    /// left empty, and `added`, which no file says.
+    fn says(id: PresetId, preset: &Preset) -> Self {
+        let keys: Vec<KeyId> = preset.used_keys().into_iter().collect();
+        Self {
+            id,
             kind: preset.kind,
             name: preset.name.clone(),
             author: preset.meta.author.clone(),
             description: preset.meta.description.clone(),
             tags: preset.meta.tags.clone(),
-            layers,
-            effect,
+            layers: (preset.kind == Kind::Profile).then_some(preset.layers.len()),
+            effect: preset.effect_type().map(str::to_owned),
             layout: preset
                 .layout
                 .as_ref()
@@ -311,14 +333,31 @@ impl IndexEntry {
             keys,
             schema: schema_for(&preset.layers),
             app: preset.meta.app.clone(),
-            size: file.len(),
-            sha256: sha256_hex(file),
-            colors: strip,
-            frame: frame_hex(frame),
-            id,
+            size: 0,
+            sha256: String::new(),
+            colors: preset.profile(placeholder_id()).summary().colors,
+            frame: String::new(),
+            added: None,
+            motion: Some(preset.motion()),
+        }
+    }
+
+    /// Whether this entry lists `preset` as it is. The list is shown before the file is here, so a list that says
+    /// something else would have a person choose one thing and get another. `frame` is not compared: it is a picture
+    /// the renderer of the run that wrote the list made, and another version of Lampkey may draw other colours. An
+    /// index from before `motion` does not say it.
+    fn lists(&self, preset: &Preset) -> bool {
+        let mut listed = Self {
+            size: 0,
+            sha256: String::new(),
+            frame: String::new(),
+            added: None,
+            ..self.clone()
         };
-        entry.check()?;
-        Ok(entry)
+        listed.keys.sort_unstable();
+        let mut says = Self::says(self.id.clone(), preset);
+        says.motion = says.motion.filter(|_| listed.motion.is_some());
+        listed == says
     }
 
     /// Format and limit checks of every field; the first problem is returned.
@@ -378,6 +417,9 @@ impl IndexEntry {
         {
             return Err(EntryError::Frame);
         }
+        if self.added.as_deref().is_some_and(|d| !valid_date(d)) {
+            return Err(EntryError::Added);
+        }
         // The fields above bound it near 20 KiB; the cap keeps 2048 entries under `INDEX_LIMIT`
         // in practice and stops one preset from filling the index.
         match serde_json::to_string(self) {
@@ -402,9 +444,10 @@ impl IndexEntry {
         frame_colors(&self.frame)
     }
 
-    /// The download check: size (at most the lower of `size` and 64 KiB, before anything else), then
-    /// SHA-256, then [`Preset::parse`] and [`Preset::validate_for_sharing`]; the kind must be the entry's.
-    /// Nothing is trusted before it passes; on any error keep nothing.
+    /// The download check: size (at most the lower of `size` and 64 KiB, before anything else, and then exactly
+    /// `size`), then SHA-256, then [`Preset::parse`] and [`Preset::validate_for_sharing`]; the kind and every other
+    /// field the file itself says must be the entry's. Nothing is trusted before it passes; on any error keep
+    /// nothing.
     pub fn check_download(&self, bytes: &[u8]) -> Result<Preset, DownloadError> {
         let limit = self.size.min(ONLINE_PRESET_LIMIT);
         if bytes.len() > limit {
@@ -412,6 +455,9 @@ impl IndexEntry {
                 size: bytes.len(),
                 limit,
             });
+        }
+        if bytes.len() != self.size {
+            return Err(DownloadError::Listing);
         }
         if sha256_hex(bytes) != self.sha256 {
             return Err(DownloadError::Hash);
@@ -424,6 +470,9 @@ impl IndexEntry {
                 expected: self.kind,
                 found: preset.kind,
             });
+        }
+        if !self.lists(&preset) {
+            return Err(DownloadError::Listing);
         }
         Ok(preset)
     }
@@ -683,6 +732,12 @@ mod tests {
                 "{f:?}"
             );
         }
+        for day in ["", "2026-12", "2026-13-01", "2026-12-20T10:12:00Z"] {
+            assert!(
+                matches!(bad(&|e| e.added = Some(day.into()), &good), E::Added),
+                "{day:?}"
+            );
+        }
         // The limits themselves pass.
         let mut max = good.clone();
         max.size = ONLINE_PRESET_LIMIT;
@@ -769,6 +824,71 @@ mod tests {
             fake.check_download(&bytes),
             Err(DownloadError::Preset(PresetError::LayoutMissing))
         ));
+    }
+
+    /// The list is shown before the file is here: one that says something else than the file is refused.
+    #[test]
+    fn a_file_that_is_not_as_listed_is_refused() {
+        let (good, file) = entry_of("profile/tactical-wasd", &tactical());
+        let (eff, eff_file) = entry_of("effect/ember", &ripple());
+        type Lie = fn(&mut IndexEntry);
+        let lies: [(&str, Lie); 13] = [
+            ("size", |e| e.size += 1),
+            ("name", |e| e.name = "Calm WASD".into()),
+            ("author", |e| e.author = Some("Lampkey".into())),
+            ("no author", |e| e.author = None),
+            ("description", |e| e.description = Some("Green.".into())),
+            ("tags", |e| e.tags = vec!["calm".into()]),
+            ("layers", |e| e.layers = Some(1)),
+            ("layout", |e| e.layout = Some("wooting/80he-ansi".into())),
+            ("keys", |e| e.keys.truncate(e.keys.len() - 1)),
+            ("schema", |e| e.schema = 3),
+            ("app", |e| e.app = Some("9.0.0".into())),
+            ("colors", |e| e.colors.truncate(1)),
+            ("motion", |e| e.motion = Some(Motion::Reacts)),
+        ];
+        for (what, lie) in lies {
+            let mut entry = good.clone();
+            lie(&mut entry);
+            assert!(
+                matches!(entry.check_download(&file), Err(DownloadError::Listing)),
+                "{what}"
+            );
+        }
+        let mut entry = eff.clone();
+        entry.effect = Some("wave".into());
+        assert!(matches!(
+            entry.check_download(&eff_file),
+            Err(DownloadError::Listing)
+        ));
+        // An index from before `motion`, and what no file says.
+        let mut old = good.clone();
+        old.motion = None;
+        old.added = Some("2026-12-20".into());
+        old.frame = "000000".into();
+        old.check_download(&file).unwrap();
+    }
+
+    /// The list the repository publishes passes the check with the files it was made of.
+    #[test]
+    fn the_published_index_matches_its_files() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../presets");
+        let json = std::fs::read_to_string(format!("{root}/index.json")).unwrap();
+        let index = Index::parse(&json).unwrap();
+        let mut checked = 0;
+        for entry in &index.presets {
+            let Ok(file) = std::fs::read(format!("{root}/{}.json", entry.id)) else {
+                continue;
+            };
+            // A file changed since the list was written is listed anew by the next run.
+            if sha256_hex(&file) == entry.sha256 {
+                entry
+                    .check_download(&file)
+                    .unwrap_or_else(|e| panic!("{}: {e}", entry.id));
+                checked += 1;
+            }
+        }
+        assert!(checked > index.presets.len() / 2, "{checked}");
     }
 
     #[test]

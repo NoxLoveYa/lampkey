@@ -364,6 +364,8 @@ pub struct StubHost {
     pub autostart: Cell<bool>,
     pub opened: RefCell<Vec<PathBuf>>,
     pub links: RefCell<Vec<String>>,
+    /// What was put on the clipboard. `None`: another program holds it.
+    pub copied: RefCell<Option<Vec<String>>>,
     pub dir: tempfile::TempDir,
     /// `Some`: the presets folder is not read at once, the test runs the readings kept here.
     pub reads: RefCell<Option<Vec<(u64, ReadYours)>>>,
@@ -381,6 +383,7 @@ impl Default for StubHost {
             autostart: Cell::default(),
             opened: RefCell::default(),
             links: RefCell::default(),
+            copied: RefCell::new(Some(Vec::new())),
             dir: tempfile::tempdir().unwrap(),
             reads: RefCell::default(),
         }
@@ -425,6 +428,12 @@ impl Host for StubHost {
     }
     fn open_url(&self, url: &str) -> io::Result<()> {
         self.links.borrow_mut().push(url.to_owned());
+        Ok(())
+    }
+    fn copy_text(&self, text: &str) -> io::Result<()> {
+        let mut copied = self.copied.borrow_mut();
+        let copied = copied.as_mut().ok_or(io::ErrorKind::PermissionDenied)?;
+        copied.push(text.to_owned());
         Ok(())
     }
     fn autostart(&self) -> Option<bool> {

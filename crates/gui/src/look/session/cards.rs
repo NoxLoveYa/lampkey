@@ -111,6 +111,8 @@ impl Session {
     pub fn use_look(&mut self, id: &ProfileId) -> Vec<Out> {
         self.before_old = true;
         self.choose_look(id);
+        // The look that is there already: only what was tried goes.
+        self.end_try();
         self.done()
     }
 
@@ -128,6 +130,7 @@ impl Session {
         if self.current != was {
             (self.before, self.before_old) = (before, false);
         }
+        self.end_try();
         self.done()
     }
 
@@ -185,6 +188,7 @@ impl Session {
                 self.current = Current::Making(seq);
                 self.changed = true;
                 self.announce = None;
+                self.drop_try();
                 self.retry_refused();
             }
             None => self.say(Notice::Failed(
@@ -236,6 +240,7 @@ impl Session {
         self.current = Current::Look(id.clone());
         self.changed = true;
         self.announce = None;
+        self.drop_try();
         self.activate(id.clone());
     }
 
@@ -243,6 +248,7 @@ impl Session {
     pub(super) fn activate(&mut self, id: ProfileId) {
         self.epoch += 1;
         let epoch = self.epoch;
+        self.tried = false;
         self.send(Request::SetActiveProfile { id }, Tag::Use { epoch });
         self.preview();
     }
@@ -309,6 +315,7 @@ impl Session {
         if let Some(seq) = waiting.map(|m| m.seq) {
             self.current = Current::Making(seq);
             self.changed = true;
+            self.drop_try();
             return;
         }
         let preset = Some((key.to_owned(), content.name.clone()));
@@ -340,6 +347,7 @@ impl Session {
         if use_it {
             self.current = Current::Making(self.seq);
             self.changed = true;
+            self.drop_try();
             self.announce = None;
             self.epoch += 1;
         }

@@ -1,29 +1,34 @@
 // Presets.
 
 import { Choice, MenuRow } from "@nuk/nuk.slint";
-import { RoleWord } from "../parts/role.slint";
 
-// One preset of the page. Its picture is at the same place of `PresetsUi.pictures`.
+// One preset of the wall. Only those near the view are here: the wall can be 2000 long.
 export struct PresetCard {
+    // Its place in the wall.
+    at: int,
+    // The place of its picture in `PresetsUi.pictures`, its own for as long as the card is here.
+    slot: int,
     name: string,
     line: string,
     line-icon: string,
-    badge: string,
-    // What it is made of, from the ground up; none when that is not known.
-    made: [RoleWord],
-    made-text: string,
+    // Shared a short while ago: "New" before the line.
+    is-new: bool,
     on-keyboard: bool,
-    // "Use" or "Customise"; empty when the file can't be used.
+    // "Use", "Customise" or "Update"; empty when there is nothing to do with it.
     action: string,
     action-enabled: bool,
     action-tip: string,
-    // It has a "..." menu: a preset of your own.
-    own: bool,
+}
+
+// A colour the wall can be narrowed to.
+export struct ColourDot {
+    name: string,
+    colour: color,
 }
 
 export enum PresetsShow {
     cards,
-    // The online list is on its way and there is no older one.
+    // The first list of shared presets is on its way.
     waiting,
     // Nothing to show: `empty-title` and what follows it.
     empty,
@@ -34,21 +39,35 @@ export global PresetsUi {
     in property <PresetsShow> show;
     in property <[PresetCard]> cards;
     in property <[image]> pictures;
+    // How many presets the wall has, with those that have no card now.
+    in property <int> total;
 
-    // 0 Built in, 1 Yours, 2 Online.
-    in property <int> source;
+    // "By mika" while the wall has the presets of one person.
+    in property <string> by;
+
+    // All, Lampkey, Shared, Yours.
+    in property <int> whose;
     in-out property <string> search;
     // All, Still, Moves, Reacts to typing.
     in property <[Choice]> motions;
     in property <int> motion;
-    // "12 presets"; empty while there is no list.
+    in property <[ColourDot]> colours;
+    // -1: any.
+    in property <int> colour: -1;
+    // "Fits my 60HE+"; off without a keyboard.
+    in property <string> fits-text;
+    in property <bool> fits;
+    in property <bool> can-fit;
+    // "41 blue presets", and "41 presets" for a narrow window.
     in property <string> count;
-    // The filter menu: moods, and what fits; and whether it leaves something out.
-    in property <[MenuRow]> filters;
-    in property <bool> filtered;
-    // The filter row is there: not while Lampkey still asks whether to go online.
+    in property <string> count-short;
+    in property <string> order;
+    in property <[MenuRow]> orders;
+    // The filter row is there: not on a page that has nothing to narrow.
     in property <bool> filterable: true;
 
+    // Lampkey asks whether it may go online for the shared presets.
+    in property <bool> ask;
     // The band over the cards; no text, no band.
     in property <string> band-icon;
     in property <string> band;
@@ -57,31 +76,42 @@ export global PresetsUi {
     in property <string> empty-title;
     in property <string> empty-text;
     in property <string> empty-main;
+    in property <string> empty-other;
+    // Small, under the buttons.
+    in property <string> empty-note;
 
     // How far the page is scrolled, kept for the way back from a preset.
     in-out property <length> place;
+    // The card Tab goes to, and whether a card has the focus.
+    in-out property <int> stop;
+    in-out property <bool> held;
+    // Told by the wall: its rows, for the app to keep its place when presets come in above.
+    in-out property <int> columns: 4;
+    in-out property <length> step: 194px;
     // The card that takes the focus when the page opens (the one that was opened), or -1.
     in property <int> first: -1;
     // Set to a card to give it the focus now. The page sets it back to -1.
     in-out property <int> next: -1;
-    // How many cards exist: only those near the view are made (tests read it).
+    // How many cards were made (tests read it).
     in-out property <int> made;
 
-    callback source-picked(int);
+    // The cards from the first place up to the second are near the view, and the third is the one Tab goes to.
+    callback view(int, int, int);
+    callback whose-picked(int);
     callback searched(string);
     callback motion-picked(int);
-    callback filter-picked(int);
+    callback colour-picked(int);
+    callback fits-toggled();
+    callback order-picked(int);
+    callback everyone();
     callback import();
+    callback answered(bool);
     callback band-clicked();
     callback empty-clicked();
+    callback empty-other-clicked();
     callback refresh();
     callback open(int);
     callback use(int);
-
-    // The "..." menu of a card.
-    in property <[MenuRow]> card-rows;
-    callback card-menu(int);
-    callback card-picked(int, int);
 
     // The dialogs, also for the page of one preset.
     in property <bool> rename-open;

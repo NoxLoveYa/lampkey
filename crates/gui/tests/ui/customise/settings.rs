@@ -17,6 +17,7 @@ use super::{
     shots::{assert_fits, boards, on_board, shots},
     ui, with_layers,
 };
+use crate::presets::samples::card;
 use crate::support::{
     HEIGHT, WIDTH, advance, click,
     daemon::Ctx,
@@ -184,12 +185,7 @@ fn an_undo_that_changes_the_effect_closes_the_panel() {
 fn a_look_that_gets_its_id_keeps_what_is_open() {
     let c = Ctx::on(Screen::Presets);
     let presets = c.window.global::<PresetsUi>();
-    let at = presets
-        .get_cards()
-        .iter()
-        .position(|card| card.name == "Wildfire")
-        .unwrap();
-    presets.invoke_use(at as i32);
+    presets.invoke_use(card(&c, "Wildfire"));
     // Nothing was answered: the look is still being made.
     go(&c.window, Screen::Customise);
     settle();
@@ -208,12 +204,7 @@ fn a_look_that_gets_its_id_keeps_what_is_open() {
 fn a_look_that_goes_away_takes_the_panel_with_it() {
     let c = Ctx::on(Screen::Presets);
     let presets = c.window.global::<PresetsUi>();
-    let at = presets
-        .get_cards()
-        .iter()
-        .position(|card| card.name == "Wildfire")
-        .unwrap();
-    presets.invoke_use(at as i32);
+    presets.invoke_use(card(&c, "Wildfire"));
     go(&c.window, Screen::Customise);
     settle();
     click_on(&c, Button, "More settings");

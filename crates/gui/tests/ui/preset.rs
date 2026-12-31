@@ -1,7 +1,7 @@
 //! One preset: its page on the stage, its facts, and what its buttons do.
 
 use crate::{
-    presets::samples::{FUTURE, JUNK, LONG, SPARK, STACK, STUDIO, go_to, on_board, open},
+    presets::samples::{FUTURE, JUNK, LONG, SPARK, STACK, STUDIO, YOURS, go_to, on_board, open},
     support::{
         HEIGHT, StubHost, WIDTH,
         daemon::{Ctx, pid},
@@ -11,7 +11,7 @@ use crate::{
 use std::rc::Rc;
 
 use gui::{PresetUi, PresetsUi, Screen, app::LookState};
-use led_core::{ipc::Request, preset::Preset, profile::PROFILE_JSON_LIMIT};
+use led_core::{ipc::Request, preset::Preset};
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 fn menu(c: &Ctx) -> Vec<(String, bool)> {
@@ -34,8 +34,8 @@ fn off(text: &str) -> (String, bool) {
     (text.to_owned(), false)
 }
 
-fn moods(ui: &PresetUi) -> Vec<String> {
-    ui.get_moods().iter().map(|m| m.to_string()).collect()
+fn tags(ui: &PresetUi) -> Vec<String> {
+    ui.get_tags().iter().map(|m| m.to_string()).collect()
 }
 
 /// The line of facts: what it is, how it is made, its colours, whether it fits, who made it.
@@ -65,7 +65,7 @@ fn the_page_tells_what_a_preset_is() {
         (ui.get_main().as_str(), ui.get_main_enabled()),
         ("Use", true)
     );
-    assert!(ui.get_save_shown() && ui.get_save_enabled() && ui.get_note().is_empty());
+    assert!(ui.get_save_shown() && ui.get_save_enabled() && ui.get_line().is_empty());
     assert_eq!(
         menu(&c),
         [on("Add as a layer"), off("Choose keys"), on("Export")]
@@ -78,19 +78,19 @@ fn the_page_tells_what_a_preset_is() {
     assert_eq!(menu(&c), [on("Choose keys"), on("Export")]);
 
     open(&c, "profile/ember-ripple");
-    let note = ui.get_note();
+    let line = ui.get_line();
     assert!(
-        note.ends_with("Key presses are never stored or sent."),
-        "{note}"
+        line.ends_with("Key presses are never stored or sent."),
+        "{line}"
     );
-    assert_eq!(moods(&ui), ["Warm"]);
+    assert_eq!(tags(&ui), ["Warm"]);
     shot_both("preset-typing", &c.window);
 
     // Without a base it says so, and what "Use" does. A stack names its layers from the ground up.
     open(&c, "yours/spark.json");
     assert_eq!(ui.get_made_label(), "Reactive");
-    let note = ui.get_note();
-    assert!(note.starts_with("It has no base: "), "{note}");
+    let line = ui.get_line();
+    assert!(line.starts_with("It has no base: "), "{line}");
     shot_both("preset-no-base", &c.window);
     open(&c, "yours/reef.json");
     assert_eq!(ui.get_made_label(), "Base + Animated + Reactive + Painted");
@@ -104,9 +104,13 @@ fn the_page_tells_what_a_preset_is() {
     open(&c, "yours/studio-keys.json");
     let studio = "Base + Painted | Wave, Painted keys | 6 | 13 keys don't fit | kiko";
     assert_eq!(facts(&ui), studio);
+    assert_eq!(
+        ui.get_line(),
+        "Made on a Two HE. Your 60HE+ has no F row, no arrows and no navigation keys, so those stay unlit."
+    );
     assert_eq!(ui.get_main(), "Use");
     assert!(ui.get_misfit() && ui.get_can_place());
-    let own = [on("Choose keys"), on("Export"), on("Rename"), on("Delete")];
+    let own = ["Choose keys", "Share", "Export", "Rename", "Delete"].map(on);
     assert_eq!(menu(&c), own);
     shot_both("preset-misfit", &c.window);
     resize(900, 600);
@@ -142,7 +146,7 @@ fn a_file_that_cannot_be_used_has_a_page_that_says_why() {
     let why = ui.get_sub();
     assert!(why.starts_with("This file can't be used: "), "{why}");
     assert!(ui.get_sub_strong() && !ui.get_readable());
-    assert!(ui.get_main().is_empty() && !ui.get_save_shown());
+    assert!(ui.get_main().is_empty() && !ui.get_save_shown() && !ui.get_try_shown());
     assert_eq!(menu(&c), [on("Delete")]);
     shot_both("preset-unreadable", &c.window);
     open(&c, "yours/future.json");
@@ -258,6 +262,86 @@ fn use_keep_and_customise() {
     assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
 }
 
+/// The switch puts the preset on the real keyboard for as long as the page is open. The look in use, its unsaved
+/// changes and what is saved are the same after it.
+#[test]
+fn trying_a_preset_ends_with_the_page_and_costs_nothing() {
+    let c = on_board("60he-plus-ansi", &[SPARK]);
+    let ui = c.window.global::<PresetUi>();
+    go_to(&c, Screen::Customise);
+    c.window
+        .global::<gui::CustomiseUi>()
+        .invoke_brightness_edited(0.4);
+    c.pump();
+    let (edited, saved) = (c.draft(), c.fake.borrow().saved.clone());
+    let on_keyboard = || c.fake.borrow().current().clone();
+
+    open(&c, "effect/candy");
+    assert!(ui.get_try_shown() && ui.get_try_enabled() && !ui.get_trying());
+    shot_both("preset-try-off", &c.window);
+    ui.invoke_try_toggled(true);
+    c.pump();
+    assert!(ui.get_trying());
+    assert_eq!(ui.get_line(), "Gaming comes back when you leave this page.");
+    assert_eq!(
+        on_keyboard().layers[0].effect.kind(),
+        led_core::EffectKind::Wave
+    );
+    assert_eq!(on_keyboard().layers.len(), 1);
+    assert_eq!(c.draft(), edited, "the screens keep the look");
+    shot_both("preset-trying", &c.window);
+    resize(900, 600);
+    shot_both("preset-trying-900x600", &c.window);
+    resize(WIDTH, HEIGHT);
+
+    // The next one shows too. One without a base lies over the look, as "Use" would put it.
+    open(&c, "effect/wildfire");
+    c.pump();
+    assert!(ui.get_trying());
+    let wildfire = on_keyboard();
+    assert_ne!(wildfire.layers, edited.layers);
+    open(&c, "yours/spark.json");
+    c.pump();
+    assert_eq!(on_keyboard().layers.len(), edited.layers.len() + 1);
+
+    // Leaving the page brings the look back with its changes.
+    go_to(&c, Screen::Lighting);
+    c.pump();
+    assert_eq!(on_keyboard(), edited);
+    assert_eq!(c.draft(), edited);
+    assert_eq!(c.fake.borrow().saved, saved, "nothing was written");
+    open(&c, "effect/candy");
+    assert!(!ui.get_trying(), "it is asked for each time");
+
+    // Another look, e.g. from the tray, ends it; so does Use, which is what stays.
+    ui.invoke_try_toggled(true);
+    c.pump();
+    c.app.use_look(&pid("work"));
+    c.pump();
+    assert!(!ui.get_trying());
+    assert_eq!(on_keyboard().name, "Work");
+    ui.invoke_try_toggled(true);
+    c.pump();
+    ui.invoke_main_clicked();
+    c.pump();
+    assert!(ui.get_on_keyboard() && !ui.get_try_shown());
+    go_to(&c, Screen::Lighting);
+    c.pump();
+    assert_eq!(on_keyboard().name, "Candy");
+
+    // With the light off there is nothing to see: the switch says so.
+    open(&c, "effect/wildfire");
+    ui.invoke_try_toggled(true);
+    c.pump();
+    c.app.handle(gui::client::Incoming::Event(
+        led_core::device::Event::Light(false),
+    ));
+    c.pump();
+    assert!(!ui.get_try_enabled() && !ui.get_trying());
+    assert_eq!(ui.get_try_tip(), "The light of your keyboard is off");
+    assert_eq!(on_keyboard().name, "Candy");
+}
+
 /// The stage shows the preset, whatever look the keyboard has.
 #[test]
 fn a_preset_without_a_base_is_shown_alone() {
@@ -318,14 +402,18 @@ fn previous_and_next_go_round_the_list_that_was_open() {
         ui.get_title().to_string()
     };
     go_to(&c, Screen::Presets);
+    let all = c.app.preset_card_names();
     page.invoke_open(0);
     c.pump();
-    assert_eq!(ui.get_title(), "Aurora");
-    let (_, last) = led_core::preset_builtin::builtin().pop().unwrap();
-    let last = Preset::parse(last, PROFILE_JSON_LIMIT).unwrap().name;
-    assert_eq!(step(-1), last, "before the first comes the last");
-    assert_eq!(step(1), "Aurora");
-    assert_eq!(step(1), "WASD focus");
+    assert_eq!(ui.get_title(), all[0].as_str());
+    assert_eq!(ui.get_position(), format!("1 of {}", all.len()));
+    assert_eq!(
+        &step(-1),
+        all.last().unwrap(),
+        "before the first comes the last"
+    );
+    assert_eq!(step(1), all[0]);
+    assert_eq!(step(1), all[1]);
 
     // A narrowed list is what they step through.
     go_to(&c, Screen::Presets);
@@ -338,7 +426,7 @@ fn previous_and_next_go_round_the_list_that_was_open() {
     // A list of one has nowhere to go.
     go_to(&c, Screen::Presets);
     page.invoke_searched("studio".into());
-    page.invoke_source_picked(1);
+    page.invoke_whose_picked(YOURS);
     page.invoke_open(0);
     c.pump();
     assert_eq!(ui.get_title(), "Studio keys");
@@ -346,8 +434,8 @@ fn previous_and_next_go_round_the_list_that_was_open() {
 }
 
 #[test]
-fn a_preset_leads_back_to_where_it_was_opened_and_to_more_of_its_mood() {
-    let c = on_board("60he-plus-ansi", &[]);
+fn a_preset_leads_back_to_where_it_was_opened_and_to_more_like_it() {
+    let c = on_board("60he-plus-ansi", &[STUDIO]);
     go_to(&c, Screen::Lighting);
     open(&c, "effect/candy");
     press_key(&c.window, Key::Escape);
@@ -355,13 +443,29 @@ fn a_preset_leads_back_to_where_it_was_opened_and_to_more_of_its_mood() {
     assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
     open(&c, "profile/aurora");
     let ui = c.window.global::<PresetUi>();
-    assert_eq!(moods(&ui), ["Calm"]);
-    ui.invoke_mood_picked(0);
+    assert_eq!(tags(&ui), ["Calm"]);
+    ui.invoke_tag_picked(0);
     c.pump();
     assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
     let page = c.window.global::<PresetsUi>();
-    assert!(page.get_filtered());
-    assert!(page.get_filters().row_data(2).unwrap().checked, "Calm");
+    let builtin = led_core::preset_builtin::BUILTIN_COUNT as i32;
+    assert_eq!(page.get_search(), "Calm");
+    assert!((2..builtin).contains(&page.get_total()));
+
+    // Who made it leads to all of that person.
+    open(&c, "yours/studio-keys.json");
+    assert_eq!(ui.get_by_count(), "1 preset");
+    ui.invoke_by_clicked();
+    c.pump();
+    assert_eq!(c.app.preset_card_names(), ["Studio keys"]);
+    assert_eq!(
+        (page.get_by().as_str(), page.get_search().as_str()),
+        ("By kiko", "")
+    );
+    settle();
+    shot("presets-by-dark");
+    page.invoke_everyone();
+    assert_eq!(page.get_total(), builtin + 1);
 }
 
 #[test]

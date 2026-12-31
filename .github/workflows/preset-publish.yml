@@ -1,0 +1,67 @@
+name: preset-publish
+
+# A new comment `/approve <code>` by someone who may write publishes the version of a preset that the code names
+# (docs/PRESETS.md 9). Labels only show the state. This workflow asks who wrote the comment, before anything is checked
+# out or waits in the queue; preset-release.yml does the rest. An edited comment starts nothing.
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  approver:
+    # A stranger's comment takes no runner: only an owner, a member or a collaborator, in person, is asked about.
+    if: >-
+      !github.event.issue.pull_request && github.event.issue.state == 'open'
+      && startsWith(github.event.comment.body, '/approve')
+      && github.event.comment.user.type == 'User'
+      && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    outputs:
+      ok: ${{ steps.who.outputs.ok }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+      COMMENT: ${{ github.event.comment.id }}
+    steps:
+      - name: Only a line of someone who may write goes on
+        id: who
+        env:
+          SENDER: ${{ github.event.comment.user.login }}
+        run: |
+          set -euo pipefail
+          # Write access or more. Without it nothing else is asked and nothing is said.
+          permission=$(gh api "repos/$GH_REPO/collaborators/$SENDER/permission" --jq .permission)
+          if [[ $permission != admin && $permission != write ]]; then
+            echo "$SENDER may not approve" >&2
+            exit 0
+          fi
+          # The comment is the one line `/approve <64 hex digits>`.
+          body=$(gh api "repos/$GH_REPO/issues/comments/$COMMENT" --jq .body | tr -d '\r')
+          body=${body#"${body%%[![:space:]]*}"}
+          body=${body%"${body##*[![:space:]]}"}
+          if [[ ! $body =~ ^/approve\ [0-9a-f]{64}$ ]]; then
+            gh issue comment "$NUMBER" --body "To publish a preset, post the line from its latest check alone, as a new comment: \`/approve\` and the 64 characters after it."
+            exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+  # One publication at a time, in turn: each is checked against what the one before published. `queue: max` keeps
+  # them all waiting (GitHub keeps only the newest by default).
+  release:
+    needs: approver
+    if: needs.approver.outputs.ok == 'true'
+    concurrency:
+      group: preset-publish
+      queue: max
+    permissions:
+      contents: write
+      issues: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/preset-release.yml

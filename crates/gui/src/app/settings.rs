@@ -55,6 +55,7 @@ impl Area for SettingsArea {
         on!(app, ui, on_profile_light_toggled, |a, on| a
             .change_setting(|s| s.profile_light = on));
         on!(app, ui, on_updates_toggled, |a, on| a.updates_toggled(on));
+        on!(app, ui, on_shared_toggled, |a, on| a.answer_online(on));
         on!(app, ui, on_log_picked, |a, i| a.log_picked(i as usize));
         on!(app, ui, on_open_data_folder, |a| a.open_data_folder());
         on!(app, ui, on_reset, |a| a.reset_settings());
@@ -133,6 +134,7 @@ impl App {
     /// Writes the settings into the Settings screen.
     pub(crate) fn sync_settings_ui(&self) {
         let settings = self.state.borrow().settings.clone();
+        let shared = self.state.borrow().presets.online.wanted();
         let login = self.host.autostart();
         let folder = self
             .host
@@ -165,6 +167,7 @@ impl App {
             ui.set_lock_colour(to_color(settings.lock_color));
             ui.set_keys_need(brand::keys_need(brands::BRANDS).into());
             ui.set_updates(settings.check_sdk_updates);
+            ui.set_shared(shared);
             ui.set_log(LOG_NAMES[log as usize].into());
             ui.set_logs(rows(&LOG_NAMES, log as usize));
             ui.set_data_folder(folder.as_str().into());
@@ -206,7 +209,7 @@ impl App {
 
     /// The Presets screen draws its preview for the theme (unlit keys); another theme draws it again.
     fn redraw_preset_preview_for_theme(&self) {
-        if self.state.borrow().screen.shows_presets() {
+        if super::shows_presets(self.state.borrow().screen) {
             self.sync_presets_ui();
         }
     }

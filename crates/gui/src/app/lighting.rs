@@ -244,10 +244,7 @@ impl App {
             })
             .collect();
         sync_model(&self.state.borrow().lighting.looks, cards);
-        self.set_covers(
-            CoverGroup::StripLooks,
-            look_covers(&looks, |_, _| Framing::Full),
-        );
+        self.set_covers(CoverGroup::StripLooks, look_covers(&looks));
         place_of(looks.iter().position(|l| l.on_keyboard))
     }
 
@@ -307,7 +304,7 @@ impl App {
 
     /// What the Presets page lists.
     fn preset_total(&self) -> usize {
-        led_core::preset_builtin::BUILTIN_COUNT + self.state.borrow().presets.online.entries.len()
+        led_core::preset_builtin::BUILTIN_COUNT + self.state.borrow().presets.online.listed().len()
     }
 
     /// The sentence of the built-in preset that lights like `layers`.

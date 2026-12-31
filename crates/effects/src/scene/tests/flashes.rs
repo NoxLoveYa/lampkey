@@ -203,10 +203,16 @@ fn no_scene_flashes_more_than_three_times_a_second() {
     assert!(failed.is_empty(), "strobes: {failed:#?}");
 }
 
-/// The limit holds for a stack with its layers' light put together, in every shipped preset.
+/// The limit holds for a stack with its layers' light put together, in every preset of `presets/`; with typing, in
+/// Lampkey's own. A shared preset is held to more before it is published ([`crate::flash`]), and one that flashes
+/// only while someone types may be published with a warning.
 #[test]
 fn no_preset_flashes() {
     let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
+    let own: std::collections::BTreeSet<String> = led_core::preset::builtin()
+        .iter()
+        .map(|(id, _)| format!("{id}.json"))
+        .collect();
     let paths: Vec<_> = ["effect", "profile"]
         .into_iter()
         .flat_map(|folder| fs::read_dir(presets.join(folder)).unwrap())
@@ -220,7 +226,9 @@ fn no_preset_flashes() {
         let play = |name: &str, script: &[Stroke], frames| {
             strobes(effect(), name, script, frames).map(|why| format!("{file}, {name}: {why}"))
         };
-        if !effect().needs_input() {
+        let folder = path.parent().and_then(Path::file_name).unwrap();
+        let shared = !own.contains(&format!("{}/{file}", folder.to_string_lossy()));
+        if shared || !effect().needs_input() {
             return play("nobody typing", &[], 600).into_iter().collect();
         }
         let gestures = gestures().into_iter();

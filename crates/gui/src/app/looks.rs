@@ -4,7 +4,7 @@
 use std::{io, path::Path, rc::Rc};
 
 use led_core::{
-    EffectKind, Layer, ProfileId, Rgb,
+    Layer, ProfileId, Rgb,
     device::DeviceStatus,
     effect::MAX_NAME_CHARS,
     ipc::Request,
@@ -26,7 +26,7 @@ use super::{
 use crate::{
     Icons, LedIcons, LookCard, LookDialog, LooksUi, MainWindow, MenuRow, Screen,
     draft::Draft,
-    draw::{Crop, Framing},
+    draw::Framing,
     host::export_file_name,
     layer_view,
     look::{OnKeyboard, Session},
@@ -115,6 +115,7 @@ pub(super) enum LookAction {
     About,
     Rename,
     Duplicate,
+    Share,
     SaveAsPreset,
     Export,
     Delete,
@@ -123,6 +124,7 @@ pub(super) enum LookAction {
 const OF_A_LOOK: &[LookAction] = &[
     LookAction::Rename,
     LookAction::Duplicate,
+    LookAction::Share,
     LookAction::SaveAsPreset,
     LookAction::Export,
     LookAction::Delete,
@@ -171,35 +173,18 @@ impl Area for Looks {
     }
 }
 
-/// The cards' pictures; their layers, or the colours of a look that is still being read.
-pub(super) fn look_covers(
-    looks: &[LookRow],
-    framing: impl Fn(usize, &LookRow) -> Framing,
-) -> Vec<CoverSpec> {
-    let cover = |(i, look): (usize, &LookRow)| CoverSpec {
+/// The cards' pictures, the whole keyboard on each; their layers, or the colours of a look that is still being read.
+pub(super) fn look_covers(looks: &[LookRow]) -> Vec<CoverSpec> {
+    let cover = |look: &LookRow| CoverSpec {
         layout: None,
         art: if look.layers.is_empty() {
             Art::Strip(look.colors.clone())
         } else {
             Art::Layers(look.layers.clone())
         },
-        framing: framing(i, look),
+        framing: Framing::Full,
     };
-    looks.iter().enumerate().map(cover).collect()
-}
-
-/// One colour all over says nothing at the size of a keyboard: those come closer, each from another side.
-fn large_framing(i: usize, look: &LookRow) -> Framing {
-    let even = |l: &Layer| {
-        matches!(
-            l.effect.kind(),
-            EffectKind::Static | EffectKind::Breathing | EffectKind::Spectrum | EffectKind::Fade
-        )
-    };
-    if look.layers.is_empty() || !look.layers.iter().all(even) {
-        return Framing::Full;
-    }
-    Framing::CloseUp([Crop::Letters, Crop::TopLeft, Crop::BottomRight][i % 3])
+    looks.iter().map(cover).collect()
 }
 
 /// The line under the name of a large card.
@@ -330,6 +315,7 @@ impl App {
                 LookAction::About => ("About this preset", icons.get_info()),
                 LookAction::Rename => ("Rename", icons.get_edit()),
                 LookAction::Duplicate => ("Duplicate", icons.get_copy()),
+                LookAction::Share => ("Share", icons.get_link_out()),
                 LookAction::SaveAsPreset => ("Save as a preset", icons.get_presets()),
                 LookAction::Export => ("Export", icons.get_upload()),
                 LookAction::Delete => ("Delete", icons.get_trash()),
@@ -338,7 +324,8 @@ impl App {
                 text: text.into(),
                 icon,
                 sub: match action {
-                    LookAction::SaveAsPreset => "To share it or start new looks from it",
+                    LookAction::Share => "Put it in Presets for everyone",
+                    LookAction::SaveAsPreset => "To start new looks from it",
                     _ => "",
                 }
                 .into(),
@@ -381,6 +368,7 @@ impl App {
             }
             LookAction::Rename => self.ask_rename_look(id),
             LookAction::Duplicate => self.duplicate_look(id),
+            LookAction::Share => self.share_look(id),
             LookAction::SaveAsPreset => self.ask_save_preset(id),
             LookAction::Export => self.export_look(id),
             LookAction::Delete => self.ask_delete_look(id),
@@ -686,7 +674,7 @@ impl App {
             }
             (at, s.session.name().is_none())
         };
-        self.set_covers(CoverGroup::Looks, look_covers(&looks, large_framing));
+        self.set_covers(CoverGroup::Looks, look_covers(&looks));
         self.with_looks(|ui| {
             ui.set_loading(loading);
             ui.set_stop(ui.get_stop().clamp(0, (looks.len() as i32 - 1).max(0)));
@@ -777,6 +765,8 @@ pub(super) fn file_name(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use led_core::EffectKind;
+
     use super::*;
 
     #[test]
@@ -830,14 +820,10 @@ mod tests {
     }
 
     #[test]
-    fn only_an_even_light_is_seen_close_up() {
-        use EffectKind::{Breathing, Static, Wave};
-        let framing = |kinds: &[EffectKind]| large_framing(0, &look(kinds, false, false));
-        assert!(matches!(framing(&[Static, Breathing]), Framing::CloseUp(_)));
-        assert_eq!(framing(&[Static, Wave]), Framing::Full);
-        assert_eq!(framing(&[]), Framing::Full);
-        let reading = &look_covers(&[look(&[], false, false)], large_framing)[0];
-        assert_eq!(reading.art, Art::Strip(vec![Rgb::new(1, 2, 3)]));
+    fn a_card_shows_the_whole_keyboard_also_of_one_colour() {
+        let of = |kinds: &[EffectKind]| look_covers(&[look(kinds, false, false)]).remove(0);
+        assert_eq!(of(&[EffectKind::Static]).framing, Framing::Full);
+        assert_eq!(of(&[]).art, Art::Strip(vec![Rgb::new(1, 2, 3)]));
     }
 
     #[test]

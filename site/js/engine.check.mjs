@@ -127,21 +127,22 @@ for (let i = 0; i < 50; i++) engine.preview(aurora, layout).free();
   console.log('stacks: a base layer does not change the presses');
 }
 
-// Every preset of the library as a card plays it, for 12 s at 30 frames a second: some keys are lit in every frame.
+// Every preset of the library as a card plays it, for 12 s at 30 frames a second. In Lampkey's own, some keys are lit
+// in every frame; a shared preset need not stand on a base layer, so it may go dark.
 {
   const layoutText = await read(new URL('site/gen/layouts/generic/ansi-full.json', root));
   const { presets } = JSON.parse(await read(new URL('site/gen/presets/index.json', root)));
   const realNow = performance.now;
   let now = 0;
   performance.now = () => now;
-  for (const { id } of presets) {
+  for (const { id, author } of presets) {
     const text = await read(new URL(`site/gen/presets/${id}.json`, root));
     const live = createLive({ engine, text, layout: JSON.parse(layoutText), layoutText });
     for (const end = now + 12000; now < end; now += 33) {
       const rgb = live.frame(33);
       let lit = 0;
       for (let i = 0; i < rgb.length; i += 3) if (Math.max(rgb[i], rgb[i + 1], rgb[i + 2]) > 20) lit++;
-      assert.ok(lit >= 3, `${id}: ${lit} keys lit ${Math.round(now)} ms into the check`);
+      assert.ok(author !== 'Lampkey' || lit >= 3, `${id}: ${lit} keys lit ${Math.round(now)} ms into the check`);
     }
     live.free();
   }

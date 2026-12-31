@@ -2,6 +2,7 @@
 
 mod daemon;
 mod failures;
+mod trying;
 
 use led_core::ipc::Request;
 

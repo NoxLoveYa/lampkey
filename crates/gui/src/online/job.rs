@@ -1,7 +1,10 @@
 //! The blocking work of the online presets (`docs/PRESETS.md` §3): fetch the index, download one file. Both run on a
 //! worker (`work.rs`); nothing here touches the UI. A [`Failure`] is a state the screen shows in plain words.
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    sync::{PoisonError, atomic::Ordering},
+};
 
 use catalog::{FetchError, fetch};
 use led_core::{
@@ -60,8 +63,17 @@ pub enum IndexOutcome {
     Missing,
 }
 
-/// Fetches `index.json`. A good one is stored with the time and the files it no longer lists are deleted.
+/// Fetches `index.json`. A good one is stored with the time and the files it no longer lists are deleted. A refresh
+/// that was cancelled writes nothing: a newer one may have written already.
 pub fn refresh_index(backend: &Backend, cancel: &Cancel, now: u64) -> IndexOutcome {
+    // The turn to write the cache, `None` once cancelled. Asked inside the turn, so no newer one is written over.
+    let turn = || {
+        let turn = backend
+            .writing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        (!cancel.load(Ordering::Relaxed)).then_some(turn)
+    };
     let transport = Cancellable {
         inner: backend.transport.as_ref(),
         cancel: cancel.clone(),
@@ -77,8 +89,10 @@ pub fn refresh_index(backend: &Backend, cancel: &Cancel, now: u64) -> IndexOutco
         Ok(_) => {}
         Err(FetchError::NotFound) => {
             // No list any more: the cached one and its files must not come back when the view opens again.
-            backend.cache.clear_index();
-            backend.cache.prune(&HashSet::new());
+            if let Some(_turn) = turn() {
+                backend.cache.clear_index();
+                backend.cache.prune(&HashSet::new());
+            }
             return IndexOutcome::Missing;
         }
         Err(FetchError::TooLarge { .. } | FetchError::NotHttps(_)) => {
@@ -95,12 +109,14 @@ pub fn refresh_index(backend: &Backend, cancel: &Cancel, now: u64) -> IndexOutco
     if skipped > 0 {
         log::warn!("{skipped} online presets need a newer Lampkey");
     }
-    if let Err(e) = backend.cache.store_index(&text, now) {
-        // The list still shows; the next start fetches again.
-        log::warn!("cannot keep the online preset list: {e}");
+    if let Some(_turn) = turn() {
+        if let Err(e) = backend.cache.store_index(&text, now) {
+            // The list still shows; the next start fetches again.
+            log::warn!("cannot keep the online preset list: {e}");
+        }
+        let keep = index.presets.iter().map(|e| e.sha256.as_str()).collect();
+        backend.cache.prune(&keep);
     }
-    let keep = index.presets.iter().map(|e| e.sha256.as_str()).collect();
-    backend.cache.prune(&keep);
     IndexOutcome::Fresh {
         index: Box::new(index),
         at: now,

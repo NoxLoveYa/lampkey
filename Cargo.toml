@@ -16,6 +16,7 @@ led-core = { package = "core", path = "crates/core" }
 platform = { path = "crates/platform" }
 daemon = { path = "crates/daemon" }
 gui = { path = "crates/gui" }
+window = { path = "crates/window" }
 provider-wooting = { path = "crates/provider-wooting" }
 provider-akko = { path = "crates/provider-akko" }
 brands = { path = "crates/brands" }
@@ -25,6 +26,17 @@ effects = { path = "crates/effects" }
 nuk = { git = "https://github.com/NoxLoveYa/native-ui-kit", tag = "v2.5.0" }
 nuk-build = { git = "https://github.com/NoxLoveYa/native-ui-kit", tag = "v2.5.0" }
 nuk-desktop = { git = "https://github.com/NoxLoveYa/native-ui-kit", tag = "v2.5.0" }
+
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+    # The fonts of the system for legends the embedded font lacks (crates/gui/src/draw/glyphs.rs).
+    "unstable-fontique-012",
+] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -41,10 +53,17 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# The drawing of every frame. `i-slint-core` gains nothing by itself, but without it `gui` at 3 makes an exe of 24.6 MB
-# instead of 22.6 MB. The software renderer at 3 gained nothing clear.
+# The drawing of every frame. What `slint-build` generates stays at "s" in its own crate, `window`: at 3 it made the exe
+# 4 MB larger and no frame faster. The software renderer at 3 gained nothing clear.
 [profile.release.package.gui]
 opt-level = 3
 
 [profile.release.package.i-slint-core]
+opt-level = 3
+
+# The flash check of a shared preset plays each layout for minutes of keyboard time (crates/effects/src/flash).
+[profile.dev.package.effects]
+opt-level = 3
+
+[profile.dev.package.core]
 opt-level = 3
