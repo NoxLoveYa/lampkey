@@ -451,10 +451,10 @@ minutes past the hour. The timer alone is not enough: GitHub started it only eve
 The form and the bot say the answer "usually comes within a few minutes, at busy times it can take some hours", after an
 edit too.
 
-- **An event** is an issue with the label `preset`, open, that is opened, reopened, unlocked or whose text is edited. It
+- **An event** is an issue with the label `preset`, open, that is opened, reopened, unlocked or edited. It
   starts `preset-nudge.yml`, which waits 7 minutes and then calls `preset-check.yml`. The event only says "look now":
-  nothing of it is handed on, and the check picks as the timer's does. Another issue, a new title or a label starts
-  nothing.
+  nothing of it is handed on, and the check picks as the timer's does. Another issue or a label starts nothing. A new
+  title does start a look, which finds nothing new.
 - **One run at a time and one waiting.** A newer waiting run takes the place of the older, which then runs no job and
   makes no request. An event that starts nothing is put in a group of its own, as GitHub would otherwise let it take that
   place.

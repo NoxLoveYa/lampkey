@@ -1000,9 +1000,9 @@ fn workflow(name: &str) -> String {
         .join(" ")
 }
 
-/// When an event of an issue is a reason to look: a preset's, open, and of an edit the text.
+/// When an event of an issue is a reason to look: a preset's, and open.
 const LOOK: &str = "github.event_name != 'issues' || (contains(github.event.issue.labels.*.name, 'preset') \
-    && github.event.issue.state == 'open' && (github.event.action != 'edited' || github.event.changes.body != null))";
+    && github.event.issue.state == 'open')";
 
 /// A slip here shows only on GitHub, and there as presets answered twice, a run by hand dropped or a day's requests
 /// used up.

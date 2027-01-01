@@ -13,18 +13,18 @@ on:
 permissions: {}
 
 # GitHub takes this before it looks at a job's `if`, and drops the waiting run of a group for a newer one: an event that
-# is nothing to look at (another issue, a new title) gets a group of its own, or it would take the place of one that is.
+# is nothing to look at (another issue) gets a group of its own, or it would take the place of one that is. A new title
+# does look: GitHub did not keep it apart from a new text when tried, and one look more is harmless.
 concurrency:
   group: >-
     ${{ (github.event_name != 'issues' || (contains(github.event.issue.labels.*.name, 'preset')
-    && github.event.issue.state == 'open' && (github.event.action != 'edited' || github.event.changes.body != null)))
-    && 'preset-nudge' || format('preset-nudge-not-{0}', github.run_id) }}
+    && github.event.issue.state == 'open')) && 'preset-nudge' || format('preset-nudge-not-{0}', github.run_id) }}
 
 jobs:
   pause:
     if: >-
       github.event_name != 'issues' || (contains(github.event.issue.labels.*.name, 'preset')
-      && github.event.issue.state == 'open' && (github.event.action != 'edited' || github.event.changes.body != null))
+      && github.event.issue.state == 'open')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
