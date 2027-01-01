@@ -1,9 +1,10 @@
 name: preset-check
 
 # Checks the presets shared through the form "Share a preset" that wait for an answer, and answers on their issues
-# (docs/PRESETS.md 9). A timer starts it, not a stranger: what is opened costs no runner and no request until then, and
-# a run takes 3 at most. The text of an issue is a stranger's: no step puts it into a script or an expression. `check`
-# runs repo code on it with a read-only token; `reply` can write to issues and runs no code of the repository.
+# (docs/PRESETS.md 9). preset-nudge calls it after a preset was shared or edited, and a timer starts it too; a run takes
+# 3 at most, and no event says which. The text of an issue is a stranger's: no step puts it into a script or an
+# expression. `check` runs repo code on it with a read-only token; `reply` can write to issues and runs no code of the
+# repository.
 on:
   # GitHub often starts a timer late, and switches it off after 60 days without activity in the repository.
   schedule:
@@ -14,6 +15,7 @@ on:
       issue:
         description: The number of one issue to check, or empty
         type: number
+  workflow_call:
 
 permissions: {}
 
@@ -21,10 +23,11 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
 
-# One run at a time, by hand or by the timer: two would answer the same issue. `queue: max` keeps every waiting one
-# (GitHub keeps only the newest by default), so a timer run does not drop one asked for by hand.
+# One check at a time: two would answer the same issue. `queue: max` keeps every waiting one (GitHub keeps only the
+# newest by default), so no run drops one asked for by hand. Called, `github.workflow` is the caller's name and the
+# caller's job holds `preset-check` for the whole of this: the same group here would be a deadlock.
 concurrency:
-  group: preset-check
+  group: ${{ github.workflow == 'preset-check' && 'preset-check' || format('preset-check-called-{0}', github.run_id) }}
   queue: max
 
 jobs:
@@ -36,6 +39,7 @@ jobs:
       issues: read
     outputs:
       issues: ${{ steps.pick.outputs.issues }}
+      more: ${{ steps.pick.outputs.more }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -115,3 +119,19 @@ jobs:
           IN: ${{ runner.temp }}/in/${{ matrix.issue.number }}
           FILES: ${{ needs.check.outputs.url }}
         run: bash .github/scripts/preset/reply.sh
+
+  # More wait than this run took: the next one now, not when the timer comes. Only once all were answered, and through
+  # preset-nudge, so with its pause. No checkout, and nothing of an issue.
+  again:
+    needs: [waiting, check, reply]
+    if: needs.waiting.outputs.more == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: gh api -X POST "repos/$GH_REPO/actions/workflows/preset-nudge.yml/dispatches" -f ref="$REF"

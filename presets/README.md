@@ -43,12 +43,12 @@ Open the menu of your look and pick **Share**. Lampkey shows what will be public
 1. Open [Share a preset](https://github.com/NoxLoveYa/lampkey/issues/new?template=share-preset.yml).
    You need a GitHub account; your GitHub name is public.
 2. Paste the text of the `.json` file into **Preset**, tick the licence box and submit.
-3. A bot checks it within about an hour (GitHub's timer is often late) and says what to fix. Edit the issue's text and
-   it is checked again, within about an hour.
+3. A bot checks it and says what to fix. Its answer usually comes within a few minutes; at busy times it can take some
+   hours. Edit the issue's text and it is checked again, just as fast.
 4. A person looks at it, which can take days. Once approved, the issue is closed and the app shows
    the preset within an hour. The file is named after the preset.
 
-Every half hour the bot checks up to 3 waiting presets, one an account, the longest waiting first.
+The bot checks up to 3 waiting presets at a time, one an account, the longest waiting first.
 
 The form, and CI for a pull request, also refuse a layer that gives no light or has a mask of no key (the app leaves
 those out), a preset at brightness 0, characters that cannot be seen, and a name that only looks like the name of

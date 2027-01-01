@@ -680,7 +680,18 @@ fn a_reply_goes_only_to_the_text_it_is_about() {
     assert_eq!(reply().log, "");
 }
 
-/// An issue as the search of waiting.sh gives it, opened at minute `opened`.
+#[test]
+fn a_long_thread_costs_a_reply_two_pages_of_it() {
+    let Some(rig) = Rig::new() else { return };
+    rig.issue(|i| i["comments"] = 5000.into());
+    let step = rig.script("reply.sh", &[]);
+    assert!(step.ok && step.log.contains("comment:"), "{step:?}");
+    let asked = fs::read_to_string(rig.path("gh/asked")).unwrap();
+    let pages = asked.lines().filter(|l| *l == "issues_3_comments").count();
+    assert_eq!(pages, 2, "{asked}");
+}
+
+/// An issue as the lists of waiting.sh give it, opened at minute `opened`.
 fn found(number: u64, author: &str, opened: u64, comments: &[Value]) -> Value {
     json!({
         "number": number, "id": format!("I_{number}"), "author": {"login": author}, "createdAt": minute(opened),
@@ -726,10 +737,9 @@ fn a_run_takes_the_three_presets_that_wait_longest_one_an_author() {
         found(8, "fay", 8, &[by("User", 9)]),
         again
     ]);
-    rig.fixture(
-        "graphql",
-        &json!({"data": {"old": {"nodes": old}, "new": {"nodes": new}}}),
-    );
+    // As the API gives them: `old` from the search, `new` from the repository's issues.
+    let lists = |old: Value, new: Value| json!({"data": {"old": {"nodes": old}, "new": {"issues": {"nodes": new}}}});
+    rig.fixture("graphql", &lists(old, new));
     let pick = |asked: &str| rig.script("waiting.sh", &[("ASKED", asked)]);
     let step = pick("");
     assert_eq!(
@@ -737,13 +747,16 @@ fn a_run_takes_the_three_presets_that_wait_longest_one_an_author() {
         Some(r#"[{"number":1,"id":"I_1"},{"number":7,"id":"I_7"},{"number":8,"id":"I_8"}]"#),
         "{step:?}"
     );
-    // By hand: that issue, whatever the lists say.
+    // Ann's second one and hal's wait too: another run is asked for.
+    assert_eq!(step.out["more"], "true", "{step:?}");
+    // By hand: that issue, whatever the lists say, and no run after it.
     let by_hand = pick("3");
     assert_eq!(
         by_hand.out.get("issues").map(String::as_str),
         Some(r#"[{"number":3,"id":"I_7"}]"#),
         "{by_hand:?}"
     );
+    assert_eq!(by_hand.out["more"], "false", "{by_hand:?}");
     // Labelled, so answered once, and no answer among the comments given: it is older than all of them, and only an
     // edit since the oldest is known to be after it.
     let labelled = |number, author, label: &str| {
@@ -755,16 +768,15 @@ fn a_run_takes_the_three_presets_that_wait_longest_one_an_author() {
         edited(labelled(2, "bob", "needs-fix"), 4),
         edited(labelled(3, "cid", "needs-fix"), 7),
     ]);
-    rig.fixture(
-        "graphql",
-        &json!({"data": {"old": {"nodes": []}, "new": {"nodes": buried}}}),
-    );
+    rig.fixture("graphql", &lists(json!([]), buried));
     let thread = pick("");
     assert_eq!(
         thread.out.get("issues").map(String::as_str),
         Some(r#"[{"number":3,"id":"I_3"}]"#),
         "{thread:?}"
     );
+    // All that waits is taken: no further run, or runs would follow one another for ever.
+    assert_eq!(thread.out["more"], "false", "{thread:?}");
     rig.fails("graphql", 502);
     let down = pick("");
     assert!(!down.ok && down.out.is_empty(), "{down:?}");
@@ -976,6 +988,76 @@ fn live_is_said_once_and_only_of_what_is_live() {
         closed.log.contains("label +published") && !closed.log.contains("comment:"),
         "{closed:?}"
     );
+}
+
+/// A workflow as one line: without its comments, every run of blanks one space.
+fn workflow(name: &str) -> String {
+    let yaml = fs::read_to_string(root().join(".github/workflows").join(name)).unwrap();
+    yaml.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// When an event of an issue is a reason to look: a preset's, open, and of an edit the text.
+const LOOK: &str = "github.event_name != 'issues' || (contains(github.event.issue.labels.*.name, 'preset') \
+    && github.event.issue.state == 'open' && (github.event.action != 'edited' || github.event.changes.body != null))";
+
+/// A slip here shows only on GitHub, and there as presets answered twice, a run by hand dropped or a day's requests
+/// used up.
+#[test]
+fn an_issue_event_starts_a_check_only_for_a_preset_and_never_beside_another() {
+    let (nudge, check) = (workflow("preset-nudge.yml"), workflow("preset-check.yml"));
+    assert!(nudge.contains(
+        "on: issues: types: [opened, edited, reopened, unlocked] workflow_dispatch: permissions: {}"
+    ));
+    // The group of the runs that wait in one place, and the job that starts them: one condition, so that an event
+    // that starts nothing takes no run's place. No `queue` and nothing cancelled: one running, one waiting.
+    assert!(nudge.contains(&format!(
+        "concurrency: group: >- ${{{{ ({LOOK}) && 'preset-nudge' || format('preset-nudge-not-{{0}}', \
+         github.run_id) }}}} jobs: pause: if: >- {LOOK} runs-on:"
+    )));
+    // The one check at a time: the same group for the caller's job and for a run of preset-check itself, which takes
+    // another one when it is called, or it would wait for itself.
+    assert!(
+        nudge.contains(
+            "check: needs: pause concurrency: group: preset-check queue: max permissions:"
+        )
+    );
+    assert!(nudge.contains("uses: ./.github/workflows/preset-check.yml"));
+    assert!(check.contains(
+        "concurrency: group: ${{ github.workflow == 'preset-check' && 'preset-check' || \
+         format('preset-check-called-{0}', github.run_id) }} queue: max jobs:"
+    ));
+    assert!(
+        check.starts_with("name: preset-check ")
+            && check.contains("workflow_call: permissions: {}")
+    );
+    // Nothing of an event but that condition, in either.
+    assert!(!nudge.replace(LOOK, "").contains("github.event."));
+    assert!(!check.contains("github.event."));
+
+    // The floor under the pace: the runs of an hour, and the timer's two, at 40 requests at most each.
+    let after = nudge.split("- run: sleep ").nth(1).unwrap();
+    let pause: u64 = after.split(' ').next().unwrap().parse().unwrap();
+    assert!((3600 / pause + 1 + 2) * 40 <= 500, "{pause}");
+
+    // GitHub refuses the whole run when a called job asks for more than the caller's job gives.
+    let given = nudge.split("queue: max permissions: ").nth(1).unwrap();
+    let given = given.split(" uses:").next().unwrap();
+    for asks in check.split(" permissions: ").skip(2) {
+        let mut words = asks.split(' ');
+        while let (Some(scope), Some(level @ ("read" | "write"))) = (words.next(), words.next()) {
+            assert!(
+                given.contains(&format!("{scope} write"))
+                    || level == "read" && given.contains(&format!("{scope} read")),
+                "{scope} {level}: {given}"
+            );
+        }
+    }
+    // Asked for with the permission it needs, of the file that is there.
+    assert!(check.contains("\"repos/$GH_REPO/actions/workflows/preset-nudge.yml/dispatches\""));
 }
 
 /// The script of the step `id:` of a workflow, for the steps that are not files: they run without a checkout of the

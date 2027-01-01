@@ -313,7 +313,8 @@ flashing and for names that only look like another.
 
 ```
 app: share_link(preset) → issue form, filled → the person presses Submit
-preset-check.yml:   every 30 minutes: who waits → check → comment with the approval line, label `checked` or `needs-fix`
+preset-nudge.yml:   shared or edited: a pause, then preset-check.yml
+preset-check.yml:   also every 30 minutes: who waits → check → comment with the approval line, label `checked` or `needs-fix`
 owner:              comment `/approve <code>`
 preset-publish.yml: may this account approve? → preset-release.yml:
                     check again → commit presets/<kind>/<slug>.json → index → site → close
@@ -445,33 +446,59 @@ GitHub does. A run that died after its push goes on from that record, without th
 jobs". A preset that was removed or changed since is neither put back nor called live. The site is always built from
 `main`; after "Re-run failed jobs" on an old build it is not deployed once `main` went on ("Re-run all jobs").
 
-**When.** `preset-check.yml` runs on a timer, at 13 and 43 minutes past the hour, not when an issue is opened:
-what strangers open costs no runner and no request until then. GitHub often starts a timer late, so the form, the app
-and the bot say "within about an hour", after an edit too. A run takes at most **3 presets, one an author, the one
-waiting longest first**. A preset waits when its issue is open, labelled `preset`, neither `published` nor locked, and
-the bot never answered on it, or its text was edited since the bot's last comment (a new title, a label or another
-person's comment does not count). `checked` or `needs-fix` stays on an edited issue until that run; publishing compares
-the text itself. By hand, someone with write access has any issue checked at once: Actions, preset-check, "Run
-workflow", with its number; without one it does what the timer does. Runs take turns. An answer is taken away again
-when the text was edited as it was posted, so that the next run checks the new one.
+**When.** `preset-check.yml` looks at what waits soon after a preset is shared or edited, and on a timer, at 13 and 43
+minutes past the hour. The timer alone is not enough: GitHub started it only every 5 to 8 hours (4 runs in 19 hours).
+The form and the bot say the answer "usually comes within a few minutes, at busy times it can take some hours", after an
+edit too.
 
-**Many open issues.** A run reads two lists in one request: the 100 oldest that have neither `checked` nor `needs-fix`,
-and the 100 touched last. An answered one leaves the first list, so every new preset is reached in the end, however many
-are open. A new one has to wait for that only while more than 100 older ones are unanswered **and** more than 100 others
-were touched after it (3 a run are 144 a day at most); the owner then closes the junk, or runs the check by hand with
-its number.
+- **An event** is an issue with the label `preset`, open, that is opened, reopened, unlocked or whose text is edited. It
+  starts `preset-nudge.yml`, which waits 7 minutes and then calls `preset-check.yml`. The event only says "look now":
+  nothing of it is handed on, and the check picks as the timer's does. Another issue, a new title or a label starts
+  nothing.
+- **One run at a time and one waiting.** A newer waiting run takes the place of the older, which then runs no job and
+  makes no request. An event that starts nothing is put in a group of its own, as GitHub would otherwise let it take that
+  place.
+- **Never two checks at once:** the job of `preset-nudge` that calls the check, the timer's run and a run by hand share
+  one lock, and up to 100 of them wait in turn. A run of `preset-nudge` started by hand can be replaced like any other;
+  one of `preset-check` is not.
+
+A run takes at most **3 presets, one an author, the one waiting longest first**. A preset waits when its issue is open,
+labelled `preset`, neither `published` nor locked, and the bot never answered on it, or its text was edited since the
+bot's last comment (a new title, a label or another person's comment does not count). When more wait than a run took,
+the run asks for the next one, once all of its answers are posted. `checked` or `needs-fix` stays on an edited issue
+until its check; publishing compares the text itself. By hand, someone with write access has any issue checked at once:
+Actions, preset-check, "Run workflow", with its number; without one it does what the timer does. An answer is taken away
+again when the text was edited as it was posted, so that the next run checks the new one.
+
+**Many open issues.** A run reads two lists in one request: the 100 oldest that have neither `checked` nor `needs-fix`
+(a search), and the 100 touched last (the repository's own list of issues, as the search may not have a new one yet). An
+answered one leaves the first list, so every new preset is reached in the end, however many are open. A new one has to
+wait for that only while more than 100 older ones are unanswered **and** more than 100 others were touched after it;
+the owner then closes the junk, or runs the check by hand with its number.
 
 **Not reached.** An edited preset that was answered is not seen once 100 others were touched after it, nor on a very
 long thread, where the bot's answer is not among the last 100 comments and the edit is older than all of them. The owner
 runs the check for it by its number.
 
-**Requests.** A run with nothing to do makes one. A full one reads each of its 3 issues three times and their comments
-once (a request per 100), and writes a comment and two label changes on each: under 40 requests a run, 80 an hour, of
-the 1,000 GitHub gives the workflow's token, but for very long threads.
+**Requests.** GitHub gives the workflows of the repository 1,000 an hour. A run with nothing to do makes one. A full one
+makes under 40, however long the threads are: it reads the lists, each of its 3 issues three times and at most the last
+200 comments of each, writes a comment and two label changes on each, and may ask for the next run.
+
+**The worst hour** is planned at 440 requests, rounded up: a full run was counted at 22 REST requests. The list of
+what waits and the label changes also use GraphQL, which has a limit of its own. Every run that an event or another
+run asks for goes through `preset-nudge`, which has one at a time and pauses 7 minutes before it asks anything: 9 at
+most ask in any hour. The timer adds about 2. That is 11 runs of 40, whatever the number of issues, edits and
+accounts. Runs by hand come on top.
+
+**The worst hour in runners:** one check at a time, and 4 jobs at once at most (the pause of one run beside the 3 answer
+jobs of a timer's run). A nudged run is 7 jobs at most and holds one runner through its pause. An event that starts
+nothing costs a run with every job skipped: no runner, no request.
 
 **When a check fails.** One that ends with an error or takes over 6 minutes is answered "could not be checked", which
 counts as answered: an edit of the text tries it again. The others go on. When xtask does not build, the presets folder
-of `main` does not pass or GitHub does not give the issue, nothing is said and the next run tries.
+of `main` does not pass or GitHub does not give the issue, nothing is said and the next run tries. A run can therefore ask
+for the next one without having answered anything: the 7 minutes bound what that costs, and the owner closes the issue
+that keeps coming back.
 
 A comment starts a runner only if it begins with `/approve` and comes from an owner, member or collaborator; the
 account's write access is asked before anything is checked out.
@@ -528,8 +555,8 @@ nothing that is already so.
 4. If `main` gets branch protection, the workflows' bot must be allowed to push. It pushes with
    `--force-with-lease`, only ever one commit onto the head it names, which a rule against force pushes lets through.
 5. Watch the repository's issues (Watch, Custom, Issues) to hear of new presets.
-6. The timer runs from `main` once the workflow is there. GitHub switches it off after 60 days without activity in the
-   repository (it mails first): presets then wait with no answer until it is on again.
+6. The timer and `preset-nudge` run from `main` once the workflows are there; to stop the checks, disable both. GitHub
+   switches the timer off after 60 days without activity in the repository (it mails first): turn it on again.
 
    ```powershell
    gh workflow enable preset-check -R $repo
@@ -544,9 +571,9 @@ nothing that is already so.
    {"schema":2,"kind":"effect","name":"Zz trial","brightness":1.0,"layers":[{"effect":{"type":"static","colors":["#10203f","#3f1020"]}}]}
    ```
 
-2. The bot answers within about an hour and labels it `checked`. Not to wait, start the check by hand
-   (`gh workflow run preset-check -R $repo`). Open the files of the run, look at `preview.svg` in the folder named
-   after the issue's number.
+2. A run of `preset-nudge` starts at once; the bot answers after about 10 minutes and labels it `checked`. Not to
+   wait, start the check by hand (`gh workflow run preset-check -R $repo`). Open the files of the run, look at
+   `preview.svg` in the folder named after the issue's number.
 3. Wrong code: comment `/approve 0000000000000000000000000000000000000000000000000000000000000000`. The bot says it
    is not the code of this preset and gives the line again. Nothing is committed.
 4. Edit after the review: copy the line, then change a colour in the issue and wait for the new answer. Post the old

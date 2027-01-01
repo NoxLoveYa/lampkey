@@ -126,7 +126,8 @@ pub fn passed(accepted: &Accepted, login: &str, lead: Lead, warning: Option<&str
     };
     let lead = match lead {
         Lead::Review => "The preset passed the checks. A person looks at it next, and nothing else is needed from you. \
-                         If you edit it, it is checked again, within about an hour."
+                         If you edit it, it is checked again, usually within a few minutes; at busy times it can take \
+                         some hours."
             .to_owned(),
         Lead::OtherCode(code) => format!(
             "**Not published:** the code `{code}` is not the one of the preset as it is now. Look at it again, then \
@@ -156,7 +157,7 @@ pub fn passed(accepted: &Accepted, login: &str, lead: Lead, warning: Option<&str
 pub fn refused(reason: &str) -> String {
     format!(
         "The preset did not pass the check. Edit the text of the issue (the `...` menu above it, then Edit) and it \
-         is checked again, within about an hour.\n\n{}\n",
+         is checked again, usually within a few minutes; at busy times it can take some hours.\n\n{}\n",
         quoted("text", reason, MAX_REASON)
     )
 }
