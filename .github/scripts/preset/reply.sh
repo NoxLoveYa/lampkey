@@ -25,7 +25,13 @@ fi
 answer="$RUNNER_TEMP/answer.md"
 { cat "$IN/comment.md"; printf '\n[Picture and files of this check](%s)\n' "$FILES"; } > "$answer"
 # A run again after one that died before the labels: an answer that links these files is there, and not said twice.
-said=$(gh api --paginate "repos/$GH_REPO/issues/$NUMBER/comments" --jq ".[] | select(.user.login == \"$bot\") | .body")
+# Only the last two pages are read: a thread is as long as a stranger likes, and every page is a request.
+last=$(jq -r '[((.comments // 0) + 99) / 100 | floor, 1] | max' "$now")
+said=
+for ((page = last > 1 ? last - 1 : 1; page <= last; page++)); do
+  said+=$(gh api "repos/$GH_REPO/issues/$NUMBER/comments?per_page=100&page=$page" \
+    --jq ".[] | select(.user.login == \"$bot\") | .body")
+done
 if [[ $said != *"($FILES)"* ]]; then
   posted=$(gh api "repos/$GH_REPO/issues/$NUMBER/comments" -F body=@"$answer" --jq .id)
   # An edit made since the text was read is older than this answer, and no run would check it: the answer goes again,

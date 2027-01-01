@@ -1,0 +1,45 @@
+name: preset-nudge
+
+# Has the waiting presets checked soon after one is shared or edited, as GitHub starts preset-check's timer hours late
+# (docs/PRESETS.md 9.2). An event only says "look now": nothing of it is handed on, and a stranger's text, title or
+# number is in no script and in no expression but the yes or no of "is there a preset to look at". One run at a time
+# and one waiting, and each pauses first: however much strangers do, at most 9 checks an hour ask anything of GitHub.
+on:
+  issues:
+    types: [opened, edited, reopened, unlocked]
+  # preset-check asks for the next run so, when more presets wait than it took.
+  workflow_dispatch:
+
+permissions: {}
+
+# GitHub takes this before it looks at a job's `if`, and drops the waiting run of a group for a newer one: an event that
+# is nothing to look at (another issue, a new title) gets a group of its own, or it would take the place of one that is.
+concurrency:
+  group: >-
+    ${{ (github.event_name != 'issues' || (contains(github.event.issue.labels.*.name, 'preset')
+    && github.event.issue.state == 'open' && (github.event.action != 'edited' || github.event.changes.body != null)))
+    && 'preset-nudge' || format('preset-nudge-not-{0}', github.run_id) }}
+
+jobs:
+  pause:
+    if: >-
+      github.event_name != 'issues' || (contains(github.event.issue.labels.*.name, 'preset')
+      && github.event.issue.state == 'open' && (github.event.action != 'edited' || github.event.changes.body != null))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The floor under the pace. It also gathers a burst: what comes in meanwhile is seen by this check.
+      - run: sleep 420
+
+  check:
+    needs: pause
+    # One check at a time, also beside the timer's and those by hand: held until the called workflow is done.
+    concurrency:
+      group: preset-check
+      queue: max
+    # What the jobs of preset-check ask for, each for itself.
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    uses: ./.github/workflows/preset-check.yml
