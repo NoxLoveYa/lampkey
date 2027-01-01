@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use led_core::{BlendMode, EffectKind, EffectSpec, Layer, Layout, Rgb};
+use led_core::{BlendMode, EffectKind, EffectSpec, KeyId, Layer, Layout, Rgb};
 
 use super::{Flash, Scope, Verdict, check, judge};
 use crate::{flash::Hands, testing::board_60};
@@ -13,6 +13,7 @@ use crate::{flash::Hands, testing::board_60};
 const SHORT: Scope = Scope {
     idle: 10,
     typing: 20,
+    alone: &[],
     later: (&[], 0),
     light: 1.0,
 };
@@ -158,6 +159,31 @@ fn the_worst_of_typing_is_told_whichever_layout_comes_first() {
         assert_eq!(warned(check(&stages, SHORT, LONG)), worst);
     }
 }
+
+/// With no typing, the keys asked for are pressed and held all the same, and no others are.
+#[test]
+fn a_few_keys_are_pressed_with_no_typing() {
+    let grid = plain();
+    let mut layers = revealed(4.0);
+    for layer in &mut layers {
+        layer.mask = Some([KeyId::Grid(7)].into());
+    }
+    let stage = [on(grid, layers)];
+    let none = Scope { typing: 0, ..SHORT };
+    assert_eq!(check(&stage, none, LONG), Verdict::Passes);
+    let other = Scope {
+        alone: &[KeyId::Grid(8), KeyId::KeyQ],
+        ..none
+    };
+    assert_eq!(check(&stage, other, LONG), Verdict::Passes);
+    let it = Scope {
+        alone: &[KeyId::Grid(7)],
+        ..none
+    };
+    let held = refused(check(&stage, it, LONG));
+    assert_eq!(held.doing, "one key held", "{held}");
+}
+
 /// Each layer alone would pass: what reaches the keys is checked.
 #[test]
 fn the_layers_are_checked_as_they_mix() {

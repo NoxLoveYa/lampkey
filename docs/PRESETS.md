@@ -11,7 +11,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Base layer | Every built-in preset (Lampkey's own) stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. Shared and saved presets are free: neither the check nor `Preset::validate` asks them for one. |
-| Format | A preset is a profile file (schema 5 when a layer has `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
+| Format | A preset is a profile file (schema 6 when a layer has a setting added after 1.2.0, else 5 when one has any `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
 | Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), each with the day it was added, ≤ 128 KiB in total (`BUILTIN_LIMIT`). Shared files are not embedded. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | The app opens a filled GitHub issue form, a bot checks it, the owner approves it (§9). A pull request works too. No server, no login in the app. The sharer needs a GitHub account and their GitHub name is public. |
@@ -57,6 +57,8 @@ Whole looks, in `presets/profile/`. The ground is dim (brightness 0.32 to 0.38, 
 | `quiet-desk`: Quiet desk | Key fade #ffe0b0 #ff8a2a, 0.5 | Still #ff8a30 |
 
 The two ripples at 0.7 are slower on purpose: faster rings over a lit base flash a key more than 3 times a second.
+Their Key glow of 95 % is on purpose too: the limiter watches a plain effect only once it has a setting, and in fast
+typing their rings need it.
 
 ## 2. File format
 
@@ -87,11 +89,11 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `meta.author` | Optional; when present, `valid_text` (1–64 characters, not blank). |
 | `meta.description` | Optional, ≤ 280 characters, plain text, no markup; line breaks allowed, no other control or text-direction characters. |
 | `meta.tags` | ≤ 8 tags, each `[a-z0-9-]{1,24}`. |
-| `meta.app` | The Lampkey version that wrote the file. An older app shows it in "Needs Lampkey X", so a built-in preset with schema 5 says 1.1.0. |
+| `meta.app` | The Lampkey version that wrote the file. An older app shows it in "Needs Lampkey X", so a built-in preset with schema 5 says 1.1.0, one with schema 6 says 1.3.0. |
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
 | `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
 | `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4` or higher. |
-| `layers[].effect.settings` | Optional: the effect's own settings that differ from their default, `{ "rest_low": 3.0 }` (ids and ranges: `crates/core/src/dial/`, `EFFECT-SETTINGS.md` 5). An unknown id or a value out of range is a broken file. A file with any is `"schema": 5`. |
+| `layers[].effect.settings` | Optional: the effect's own settings that differ from their default, `{ "rest_low": 3.0 }` (ids and ranges: `crates/core/src/dial/`, `EFFECT-SETTINGS.md` 5). An unknown id or a value out of range is a broken file. A file with any is `"schema": 5`, with one added after 1.2.0 (`held` of Sparks) `"schema": 6`. |
 
 - No key list or layout hash in the file: the app gets the geometry from the layout id.
   Generic grid ids (`generic-6x21`) carry their own size.
@@ -413,9 +415,9 @@ here it counts, as the app dims and a dimmed board has it below. On a keyboard:
 - An effect taken out of the preset is played on all keys and on its own mask, not on a mask of the user's.
 
 This is stricter than what the built-ins are held to: the brightest channel alone with typing (`no_preset_flashes`), and
-all of these rules only with nobody typing, on three keyboards and 70 seconds of the clock
-(`no_shipped_preset_flashes_with_nobody_typing`). Some of them, mostly ones that react to typing, would be warned of
-(`bass-cut` is one) or refused.
+all of these rules only with nobody typing and from the space bar and H pressed and held, on three keyboards and 70
+seconds of the clock (`no_shipped_preset_flashes_with_nobody_typing_or_from_one_key`). Many that react to typing would
+be warned of (`bass-cut` is one).
 
 The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
 

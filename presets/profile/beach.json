@@ -7,7 +7,8 @@
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "jelly_poke", "speed": 2.5, "direction": "right",
-                  "colors": ["#ffd0b8", "#ff3f7a", "#d4146e"] } },
+                  "colors": ["#ffd0b8", "#ff3f7a", "#d4146e"],
+                  "settings": { "wobble": 40 } } },
     { "effect": { "type": "scene", "scene": "tide", "speed": 1, "direction": "right",
                   "colors": ["#e8fffb", "#12b5e8", "#1234c8"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 1.8, "direction": "right",

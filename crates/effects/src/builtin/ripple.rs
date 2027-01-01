@@ -2,14 +2,14 @@
 
 use std::time::Duration;
 
-use led_core::{Rgb, dial::ripple};
+use led_core::{KeyState, Rgb, dial::ripple};
 
 use super::{
     gradient,
     key_light::{KeyLight, alpha},
     timing::next_frame,
 };
-use crate::{Effect, FrameCtx, Next, Params, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, scene::key_pos};
 
 /// Key units per second the ring grows at speed 1.0.
 const RING_SPEED: f32 = 9.0;
@@ -68,7 +68,8 @@ impl Ripple {
 }
 
 impl Effect for Ripple {
-    /// Each press starts a ring at the key's center. A key at distance `d` (key units, so it is a
+    /// Each press starts one ring at the key's center, the middle of its LEDs under a space bar that has several.
+    /// A key at distance `d` (key units, so it is a
     /// circle on any board) from a ring of age `a` is covered by
     /// `max(0, 1 - |d - a * 9 * speed| / 1.4) * max(0, 1 - a * speed / 2.2)`. Rings overlap with
     /// `max`; the pressed key also stays lit while held and fades after, like [`Fade`](super::Fade).
@@ -82,16 +83,19 @@ impl Effect for Ripple {
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let [w, h] = ctx.size;
         let rings = &mut self.rings;
-        self.light.apply(ctx, |slot, started| {
+        self.light.apply(ctx);
+        for ev in ctx.input.iter().filter(|ev| ev.state == KeyState::Down) {
+            let Some(origin) = key_pos(ctx, ev.key) else {
+                continue;
+            };
             if rings.len() == MAX_RINGS {
                 rings.remove(0);
             }
-            let [x, y] = ctx.centers[slot];
             rings.push(Ring {
-                origin: [x * w, y * h],
-                started,
+                origin,
+                started: ev.t,
             });
-        });
+        }
         let last = f32::from(self.per_press - 1) * self.apart;
         rings.retain(|r| ctx.t.saturating_sub(r.started).as_secs_f32() < self.life + last);
         let fading = self.light.settle(ctx.t);
@@ -139,6 +143,8 @@ impl Effect for Ripple {
 
 #[cfg(test)]
 mod tests {
+    use led_core::KeyId;
+
     use super::*;
     use crate::{
         KeyGrid,
@@ -311,18 +317,36 @@ mod tests {
     }
 
     #[test]
-    fn a_space_press_on_a_segmented_bar_starts_one_ring_per_led() {
-        let g = crate::testing::bar_grid(true);
+    fn a_space_press_starts_one_ring_from_the_middle_of_the_bar() {
+        use crate::testing::{bar_grid, board_60, named};
+
+        let press = |key| named(key, KeyState::Down, ms(0));
+        let space = press(KeyId::Space);
+        for segmented in [true, false] {
+            let mut e = Ripple::new(params(vec![CYAN], 1.0));
+            let (out, _) = render(&mut e, &bar_grid(segmented), ms(0), &[space]);
+            assert_eq!(e.rings.len(), 1);
+            assert_eq!(e.rings[0].origin, [2.5, 1.5]);
+            // Every LED of the bar is held: lit together, fully.
+            assert!(out[1..].iter().all(|px| px.a == 255 && *px == out[1]));
+        }
+        // A bar of four has no LED in its middle: the ring is even on both sides all the same.
+        let layout = board_60();
+        let g = KeyGrid::from_layout(&layout);
         let mut e = Ripple::new(params(vec![CYAN], 1.0));
-        let press = crate::testing::named(led_core::KeyId::Space, led_core::KeyState::Down, ms(0));
-        let (out, _) = render(&mut e, &g, ms(0), &[press]);
-        assert_eq!(e.rings.len(), 5);
-        // The 5 slots are held: lit together, fully.
-        assert!(out[1..].iter().all(|px| px.a == 255 && *px == out[1]));
-        // On a board with one space LED it is still one ring.
-        let mut one = Ripple::new(params(vec![CYAN], 1.0));
-        render(&mut one, &crate::testing::bar_grid(false), ms(0), &[press]);
-        assert_eq!(one.rings.len(), 1);
+        render(&mut e, &g, ms(0), &[space]);
+        let bar: Vec<f32> = layout
+            .slots(KeyId::Space)
+            .map(|i| layout.keys[i].rect)
+            .map(|[x, _, w, _]| x + w / 2.0)
+            .collect();
+        assert_eq!((bar.len(), e.rings.len()), (4, 1));
+        let middle = bar.iter().sum::<f32>() / 4.0;
+        assert!((e.rings[0].origin[0] - middle).abs() < 1e-3);
+        // Another key in the same frame has a ring of its own.
+        let mut e = Ripple::new(params(vec![CYAN], 1.0));
+        render(&mut e, &g, ms(0), &[space, press(KeyId::KeyF)]);
+        assert_eq!(e.rings.len(), 2);
     }
 
     #[test]

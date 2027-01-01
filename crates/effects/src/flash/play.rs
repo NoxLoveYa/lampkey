@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use led_core::{KeyEvent, Layer, Layout, Rgb};
+use led_core::{KeyEvent, KeyId, Layer, Layout, Rgb};
 
 use super::{
     Rule,
@@ -37,8 +37,10 @@ pub struct Scope {
     /// Seconds with nobody typing, from the start of the clock. A stack that says it stands still stops sooner.
     pub idle: u32,
     /// For a stack that answers keys: seconds with keys pressed in turn, and again with typing; the most seconds a
-    /// single press is followed for. 0 plays no keys.
+    /// single press is followed for. 0 plays no keys but `alone`.
     pub typing: u32,
+    /// With `typing` 0: the keys that are each pressed once and held, on a board at rest. With typing it is all.
+    pub alone: &'static [KeyId],
     /// Also this many seconds from each of these later times on the clock (seconds): where layers that run at their
     /// own speeds have drifted apart.
     pub later: (&'static [u64], u32),
@@ -53,6 +55,7 @@ impl Scope {
     pub const SHARED: Self = Self {
         idle: 720,
         typing: 720,
+        alone: &[],
         later: (&[3_600, 86_400, 604_800], 60),
         light: 1.0,
     };
@@ -239,7 +242,8 @@ fn stage(
     if layout.keys.is_empty() {
         return Ok(None);
     }
-    let reads = scope.typing > 0 && Compositor::new(layers).needs_input();
+    let keys = scope.typing > 0 || !scope.alone.is_empty();
+    let reads = keys && Compositor::new(layers).needs_input();
     let (starts, seconds) = scope.later;
     let frames = |seconds: u32| seconds as usize * SECOND as usize;
     let sight = Sight::new(layout);
@@ -254,28 +258,37 @@ fn stage(
         Part::Calm => {
             through(&mut runs, scope.idle, Play::Nobody);
             if reads {
-                let quiet = QUIET.min(frames(scope.typing));
-                // A press of each key on a board of its own, each at another moment of the clock. The first key is
-                // also held for as long as a press is followed: what takes that long to start.
+                let (quiet, pressed) = if scope.typing > 0 {
+                    (QUIET.min(frames(scope.typing)), fingers.order().to_vec())
+                } else {
+                    let slot = |&key: &KeyId| layout.slots(key).next();
+                    (QUIET, scope.alone.iter().filter_map(slot).collect())
+                };
+                // A press of each key on a board of its own, each at another moment of the clock. With typing the
+                // first key is also held for as long as a press is followed: what takes that long to start.
                 let mut press = |from: u64, turn: usize, slot| {
                     let from = from + (turn * TURN) as u64 / u64::from(SECOND);
-                    let long = if turn == 0 { quiet.max(HELD) } else { HELD };
+                    let long = if turn == 0 && scope.typing > 0 {
+                        quiet.max(HELD)
+                    } else {
+                        HELD
+                    };
                     for down in [TAP, long] {
                         runs.push((from, ONCE + down + quiet, Play::Press { slot, down }));
                     }
                 };
-                for (turn, &slot) in fingers.order().iter().enumerate() {
+                for (turn, &slot) in pressed.iter().enumerate() {
                     press(0, turn, slot);
                 }
                 for &from in starts {
-                    let some = fingers.order().iter().take(frames(seconds) / TURN);
+                    let some = pressed.iter().take(frames(seconds) / TURN);
                     for (turn, &slot) in some.enumerate() {
                         press(from, turn, slot);
                     }
                 }
             }
         }
-        Part::Typing if reads => {
+        Part::Typing if reads && scope.typing > 0 => {
             through(&mut runs, scope.typing, Play::InTurn);
             through(&mut runs, scope.typing, Play::Typing);
         }

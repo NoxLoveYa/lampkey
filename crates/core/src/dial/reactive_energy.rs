@@ -58,10 +58,11 @@ pub mod sparks {
     use crate::dial::{Dial, count, percent};
 
     pub const SPARKS: Dial = count("sparks", "Sparks", 3.0, 8.0, 16.0);
+    pub const HELD: Dial = percent("held", "While held", 0.0, 100.0, 100.0);
     pub const FALL: Dial = percent("fall", "Weight", 30.0, 100.0, 200.0);
     pub const BOUNCE: Dial = percent("bounce", "Bounce", 0.0, 50.0, 85.0);
     pub const TAIL: Dial = percent("tail", "Streaks", 0.0, 100.0, 250.0);
-    pub const ALL: &[Dial] = &[SPARKS, FALL, BOUNCE, TAIL];
+    pub const ALL: &[Dial] = &[SPARKS, HELD, FALL, BOUNCE, TAIL];
 }
 pub mod lightning {
     use crate::dial::{Dial, choice, percent};

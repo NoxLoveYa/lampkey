@@ -1,13 +1,14 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Jelly plate",
   "meta": { "author": "Lampkey", "description": "Press a yellow jelly into a wobbling berry one, on a blue-violet plate.",
-            "tags": ["reactive", "warm", "colourful"], "app": "0.1.0" },
+            "tags": ["reactive", "warm", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "jelly_poke", "speed": 1, "direction": "right",
-                  "colors": ["#fff6a0", "#ffd21a", "#ff9a1a"] } },
+                  "colors": ["#fff6a0", "#ffd21a", "#ff9a1a"],
+                  "settings": { "wobble": 55 } } },
     { "effect": { "type": "scene", "scene": "jelly", "speed": 0.7, "direction": "right",
                   "colors": ["#ff3fa4", "#a01cff"] }, "brightness": 0.6 },
     { "effect": { "type": "static",

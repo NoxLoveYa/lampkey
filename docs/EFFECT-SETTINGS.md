@@ -87,10 +87,13 @@ Kaleidoscope, Oil slick, Rain.
 
 - **Schema 5** marks a layer with a non-empty `settings`, or a scene added after 1.0.0 (a list `SCENES_OF_5` in
   `profile_file.rs`). `schema_for` still writes the lowest number that fits, so everything else stays 2, 3 or 4.
+- **Schema 6** marks a layer with a setting added after 1.2.0 (a list `DIALS_OF_6` there): `held` of Sparks. 1.2.0 reads
+  schema 5 and refuses a setting it does not know, so with a 5 it would set the look aside as a broken file (`.bad`);
+  with a 6 it skips it and leaves it alone.
 - **A value equal to its default is not written.** `set` removes it; back on all defaults, the file is schema 4 again. A
   hand-written default is valid and stays until that dial is moved.
 - **Migration:** none. Schema 1 to 4 have no `settings`, and none means today's picture.
-- **An older app** (1.0.0) sees schema 5 as `UnknownSchema`: it skips a look with a warning and never renames or overwrites it, and
+- **An older app** (1.0.0; for schema 6 also 1.1.0 and 1.2.0) sees the number as `UnknownSchema`: it skips a look with a warning and never renames or overwrites it, and
   lists a preset as "Needs Lampkey X". With a 4 it would drop the settings silently.
 - **Later:** a release that adds dials, choices or scenes, or widens a range, takes one new schema number.
 - **IPC protocol 9 becomes 10.** Release versions must match already, but a development daemon of the same version would lose the
@@ -439,6 +442,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | fall | Sparks fall | 0 / 100 / 250% | `GRAVITY` |
 | | stay | Sparks glow | 50 / 100 / 200% | `BURN` |
 | Sparks | sparks | Sparks | 3 / 8 / 16 | `TAP`, `RATE` with it |
+| | held | While held | 0 / 100 / 100% | share of `RATE`, in strikes `STRIKE` apart; since schema 6 |
 | | fall | Weight | 30 / 100 / 200% | `GRAVITY` |
 | | bounce | Bounce | 0 / 50 / 85% | `BOUNCE` |
 | | tail | Streaks | 0 / 100 / 250% | `TAIL` |
@@ -464,6 +468,8 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 
 - Gravity well shades the layers below, and black hides them in the mode Cover only: `dark` does nothing in another mode or
   alone. Its check runs in Cover over a white Still.
+- Sparks: below 100, what follows the tap while the key is held comes in short strikes, one every `STRIKE` seconds, not
+  as single sparks far apart, which look like a fault. 0 is the tap alone; the key stays lit.
 - Supernova, Fireworks and Meteor strike all end in a round glow. `torn`, `fall` and `trail` keep them apart in presets.
 
 ### 5.6 Grounds (`dial/grounds.rs`)

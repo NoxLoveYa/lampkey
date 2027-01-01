@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    dial::sparks,
     effect::{EffectSpec, Layer},
     index_file::schema_of,
     preset::used_keys,
@@ -16,13 +17,17 @@ use crate::{
     settings::{IDLE_CHOICES, Settings, SettingsError},
 };
 
-/// The newest profile schema this build reads. 5: a layer has `settings`, or a scene added after 1.0.0
-/// ([`SCENES_OF_5`]). 2: effects take a colors list (1 had one color, and the
-/// Wave a palette). 3: a paint key or mask names a `Space.n`. 4: a layer is a scene or names a mix mode. An older
-/// build cannot parse the first two and would drop the mode, so the number makes it skip the file instead of
-/// quarantining or rewriting it; see [`schema_for`].
-/// A scene added after a release that shipped scenes needs a new number, for the same reason.
-pub const PROFILE_SCHEMA: u32 = 5;
+/// The newest profile schema this build reads. 6: a layer has a setting added after 1.2.0 ([`DIALS_OF_6`]), which an
+/// older build refuses. 5: a layer has `settings`, or a scene added after 1.0.0 ([`SCENES_OF_5`]). 2: effects take a
+/// colors list (1 had one color, and the Wave a palette). 3: a paint key or mask names a `Space.n`. 4: a layer is a
+/// scene or names a mix mode. An older build cannot parse the first two and would drop the mode, so the number makes
+/// it skip the file instead of quarantining or rewriting it; see [`schema_for`].
+/// A scene or a setting added after a release that shipped some needs a new number, for the same reason.
+pub const PROFILE_SCHEMA: u32 = 6;
+/// The settings added after 1.2.0: the scene, and the name in files.
+const DIALS_OF_6: &[(Scene, &str)] = &[(Scene::Sparks, sparks::HELD.id)];
+/// Schema of a profile with `settings` of 1.1.0, or one of its scenes.
+pub const PROFILE_SCHEMA_SETTINGS: u32 = 5;
 /// Schema of a profile with a scene of 1.0.0 or a mix mode, and no `settings`.
 pub const PROFILE_SCHEMA_SCENE: u32 = 4;
 /// The scenes added after 1.0.0: an older build cannot parse their names.
@@ -65,16 +70,27 @@ pub enum StoreError {
     InvalidSettings(#[from] SettingsError),
 }
 
-/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with `settings` or a scene
-/// of [`SCENES_OF_5`], else [`PROFILE_SCHEMA_SCENE`] with a scene or a layer whose mix mode is not the default, else
-/// [`PROFILE_SCHEMA_SPACE`] when a paint key or a mask names a `Space.n`, else [`PROFILE_SCHEMA_PLAIN`].
+/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with a setting of
+/// [`DIALS_OF_6`], else [`PROFILE_SCHEMA_SETTINGS`] with any `settings` or a scene of [`SCENES_OF_5`], else
+/// [`PROFILE_SCHEMA_SCENE`] with a scene or a layer whose mix mode is not the default, else [`PROFILE_SCHEMA_SPACE`]
+/// when a paint key or a mask names a `Space.n`, else [`PROFILE_SCHEMA_PLAIN`].
 pub fn schema_for(layers: &[Layer]) -> u32 {
+    let needs_6 = |effect: &EffectSpec| match effect {
+        EffectSpec::Scene {
+            scene, settings, ..
+        } => DIALS_OF_6
+            .iter()
+            .any(|(of, id)| of == scene && settings.has(id)),
+        _ => false,
+    };
     let needs_5 = |effect: &EffectSpec| {
         effect.settings().is_some_and(|s| !s.is_empty())
             || matches!(effect, EffectSpec::Scene { scene, .. } if SCENES_OF_5.contains(scene))
     };
-    if layers.iter().any(|l| needs_5(&l.effect)) {
+    if layers.iter().any(|l| needs_6(&l.effect)) {
         PROFILE_SCHEMA
+    } else if layers.iter().any(|l| needs_5(&l.effect)) {
+        PROFILE_SCHEMA_SETTINGS
     } else if layers
         .iter()
         .any(|l| matches!(l.effect, EffectSpec::Scene { .. }) || !l.blend.is_default())
@@ -166,7 +182,7 @@ impl ProfileFile {
             migrate_v1(&mut value);
             return Ok(serde_json::from_value(value)?);
         }
-        // 2 to 5 have one shape; 3 to 5 only mark what an older build cannot parse or would drop.
+        // 2 to 6 have one shape; 3 to 6 only mark what an older build cannot parse or would drop.
         if !(PROFILE_SCHEMA_PLAIN..=PROFILE_SCHEMA).contains(&found) {
             return Err(StoreError::UnknownSchema {
                 found,
@@ -511,13 +527,34 @@ mod tests {
         assert_eq!(ProfileFile::from_profile(&p).to_json().unwrap(), plain);
     }
 
+    /// 1.2.0 reads schema 5 and refuses a setting it does not know: the look would be set aside as broken.
+    #[test]
+    fn a_setting_added_after_1_2_0_makes_a_schema_6_file_and_no_other_does() {
+        let kind = EffectKind::Scene(crate::Scene::Sparks);
+        let mut p = gaming();
+        p.layers[1] = Layer::new(EffectSpec::default_for(kind));
+        let mut set = |id: &str, value: f32| {
+            let settings = p.layers[1].effect.settings_mut().unwrap();
+            settings.set(kind.dials(), id, value);
+            schema_for(&p.layers)
+        };
+        assert_eq!(set("tail", 50.0), 5);
+        assert_eq!(set("held", 10.0), 6);
+        assert_eq!(set("tail", 100.0), 6);
+        assert_eq!(set("held", 100.0), 4);
+        set("held", 0.0);
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(json.contains("\"schema\": 6") && json.contains("\"held\": 0.0"));
+        assert_eq!(ProfileFile::parse(id("p1"), &json).unwrap(), p);
+    }
+
     #[test]
     fn newer_schema_is_not_a_parse_error() {
         assert!(matches!(
-            ProfileFile::from_json(r#"{"schema": 6, "name": "x"}"#),
+            ProfileFile::from_json(r#"{"schema": 7, "name": "x"}"#),
             Err(StoreError::UnknownSchema {
-                found: 6,
-                supported: 5
+                found: 7,
+                supported: 6
             })
         ));
         // A newer file may have changed shape: still a schema error, so the daemon keeps it.

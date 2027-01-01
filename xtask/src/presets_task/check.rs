@@ -152,7 +152,7 @@ pub fn check_file(file: &SourceFile) -> Result<Checked, String> {
     let schema = schema_for(&preset.layers);
     if json.get("schema").and_then(serde_json::Value::as_u64) != Some(u64::from(schema)) {
         return Err(format!(
-            "`schema` must be {schema} (5 with `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2)"
+            "`schema` must be {schema} (6 with a setting added after 1.2.0, else 5 with `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2)"
         ));
     }
     if json.get("kind").is_none() {
@@ -310,7 +310,7 @@ mod tests {
     fn old_and_newer_schemas_fail() {
         let old = GOOD.replace("\"schema\": 2", "\"schema\": 1");
         assert!(!reason("effect/calm.json", &old).is_empty());
-        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 6");
+        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 7");
         assert!(reason("effect/calm.json", &newer).contains("newer"));
         // A file with no `Space.n` is schema 2, one with a `Space.n` is schema 3.
         let three = GOOD.replace("\"schema\": 2", "\"schema\": 3");

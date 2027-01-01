@@ -309,17 +309,20 @@ mod tests {
         );
     }
 
-    /// WCAG 2.3.1 with nobody typing, in every preset the app ships. What fast typing makes of them is not held here.
+    /// WCAG 2.3.1 with nobody typing, and from the space bar and H, each pressed once and held on a board at rest, in
+    /// every preset the app ships. What typing makes of them is not held here.
     ///
     /// It is a sample, to stay within seconds: the small, the middle and the largest board, and 70 s of the clock, with
-    /// the moments at which two presets once failed. It does not see a flash on another layout alone, or one that
-    /// comes at another moment: scenes never repeat, and one of those two failed for a second every few minutes.
-    /// A preset that failed more rarely than that is also played at a moment of its own.
+    /// the moments at which two presets once failed. It does not see a flash on another layout alone, from another key,
+    /// or one that comes at another moment: scenes never repeat, sparks fly another way at each press, and one of those
+    /// two failed for a second every few minutes. A preset that failed more rarely than that is also played at a
+    /// moment of its own. The whole check is `cargo xtask share`.
     #[test]
-    fn no_shipped_preset_flashes_with_nobody_typing() {
+    fn no_shipped_preset_flashes_with_nobody_typing_or_from_one_key() {
         const IDLE: Scope = Scope {
             idle: 30,
             typing: 0,
+            alone: &[KeyId::Space, KeyId::KeyH],
             later: (&[195, 525], 20),
             light: 1.0,
         };

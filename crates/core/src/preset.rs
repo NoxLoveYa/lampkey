@@ -1125,7 +1125,7 @@ mod tests {
     #[test]
     fn newer_files_are_marked_not_broken() {
         let schema5 =
-            r#"{"schema":6,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
+            r#"{"schema":7,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
         assert!(matches!(
             Preset::parse(schema5, ONLINE_PRESET_LIMIT),
             Err(PresetError::Newer { app: Some(a) }) if a == "0.9.1"

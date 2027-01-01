@@ -6,7 +6,7 @@
             "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "gravity_well", "speed": 1, "direction": "right",
+    { "effect": { "type": "scene", "scene": "gravity_well", "speed": 0.8, "direction": "right",
                   "colors": ["#fff0c0", "#ffa818", "#ff2a00"],
                   "settings": { "size": 115.0 } }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",

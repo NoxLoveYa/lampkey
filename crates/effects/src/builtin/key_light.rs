@@ -31,11 +31,9 @@ impl KeyLight {
         }
     }
 
-    /// Takes the frame's key events. `on_down` is called with the slot and time of each press.
-    ///
-    /// An event lights every slot of its physical key (`KeyId::base`): a `Space` press lights every slot
-    /// under a segmented space bar, and calls `on_down` for each, so a ripple starts one ring per LED.
-    pub(crate) fn apply(&mut self, ctx: &FrameCtx, mut on_down: impl FnMut(usize, Duration)) {
+    /// Takes the frame's key events. An event lights every slot of its physical key (`KeyId::base`): a `Space`
+    /// press lights every slot under a segmented space bar.
+    pub(crate) fn apply(&mut self, ctx: &FrameCtx) {
         if self.states.len() != ctx.keys.len() {
             self.states.resize(ctx.keys.len(), State::Idle);
         }
@@ -48,10 +46,7 @@ impl KeyLight {
                 .map(|(slot, _)| slot);
             for slot in slots {
                 match (ev.state, self.states[slot]) {
-                    (KeyState::Down, _) => {
-                        self.states[slot] = State::Held;
-                        on_down(slot, ev.t);
-                    }
+                    (KeyState::Down, _) => self.states[slot] = State::Held,
                     (KeyState::Up, State::Held) => self.states[slot] = State::Fading(ev.t),
                     // A release with no press seen (started mid-press): nothing is lit.
                     (KeyState::Up, _) => {}
@@ -113,14 +108,16 @@ mod tests {
         Duration::from_millis(n)
     }
 
+    /// The slots that are fully lit after `events`.
     fn press(
         light: &mut KeyLight,
         grid: &crate::KeyGrid,
         events: &[led_core::KeyEvent],
     ) -> Vec<usize> {
-        let mut downs = Vec::new();
-        light.apply(&grid.ctx(ms(0), ms(0), events), |slot, _| downs.push(slot));
-        downs
+        light.apply(&grid.ctx(ms(0), ms(0), events));
+        (0..grid.len())
+            .filter(|&slot| matches!(light.states[slot], State::Held))
+            .collect()
     }
 
     #[test]
@@ -150,11 +147,7 @@ mod tests {
         let grid = bar_grid(true);
         let mut light = KeyLight::new(1.0);
         let down = named(KeyId::Space, KeyState::Down, ms(0));
-        assert_eq!(
-            press(&mut light, &grid, &[down]),
-            [1, 2, 3, 4, 5],
-            "one on_down per LED"
-        );
+        assert_eq!(press(&mut light, &grid, &[down]), [1, 2, 3, 4, 5]);
         assert_eq!(light.level(0, ms(0)), 0.0, "KeyA stays dark");
         assert!((1..=5).all(|slot| light.level(slot, ms(0)) == 1.0));
         // The release starts the fade of all 5.

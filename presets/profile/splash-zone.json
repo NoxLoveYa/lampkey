@@ -1,13 +1,14 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Splash zone",
   "meta": { "author": "Lampkey", "description": "A violet tide rolls over mint, and every key throws a white splash.",
-            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+            "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "water_drop", "speed": 1.6, "direction": "right",
-                  "colors": ["#ffffff", "#f0d0ff"] }, "blend": "cover" },
+                  "colors": ["#ffffff", "#f0d0ff"],
+                  "settings": { "size": 1.4, "life": 60, "trough": 15 } }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "right",
                   "colors": ["#f4e0ff", "#a040ff", "#7010ff"] }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",
