@@ -10,8 +10,14 @@ The app goes online for these requests only:
 - **Shared presets:** only after you say yes to it, once. Then the list is fetched when you open Presets and the saved copy is more than an hour old, and a preset when you open or use it. You can change the answer in Settings.
 - **SDK catalog:** the window checks it on GitHub at most once a day while it is open.
 - **SDK download:** from the vendor's download host, only after you press Install.
+- **New versions of Lampkey:** the window looks on GitHub at most once a day while it is open, unless you turn "Look for updates" off. A new version is downloaded and installed only after you confirm.
+- **Bug reports:** only after you press Report, or Report and go back.
 
-All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere. **Share** opens a form of GitHub in your browser; the app itself sends nothing.
+All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere, and a bug report, which goes through a small server of the project ([reports/](../reports/README.md)). **Share** opens a form of GitHub in your browser; the app itself sends nothing.
+
+## Bug reports
+
+"Report a bug" and "Go back" send your words, the versions of Lampkey and Windows and the keyboard's model. They become a public issue on GitHub, without your name. You need no account. A version of Lampkey that has no address to send them to opens the form for a bug in your browser instead, filled in, and you post it there. Without a connection the report waits on this PC for up to 7 days and is sent when you open Lampkey again.
 
 ## Key presses
 

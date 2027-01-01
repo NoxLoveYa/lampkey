@@ -109,6 +109,11 @@ impl Paths {
         self.sdk.join("catalog")
     }
 
+    /// The installers of this version and the one before, and what the update has to remember. Per instance.
+    pub fn updates_dir(&self) -> PathBuf {
+        self.state_local.join("updates")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.state_local.join("logs")
     }
@@ -136,6 +141,7 @@ mod tests {
         assert_eq!(p.catalog_dir(), loc.join("catalog"));
         assert_eq!(p.online_presets_dir(), loc.join("presets"));
         assert_eq!(p.logs_dir(), loc.join("logs"));
+        assert_eq!(p.updates_dir(), loc.join("updates"));
     }
 
     #[test]

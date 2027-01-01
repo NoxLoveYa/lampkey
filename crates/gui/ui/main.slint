@@ -18,7 +18,7 @@ import { LightingDialogs } from "lighting/dialogs.slint";
 import { LooksUi } from "looks/state.slint";
 import { LooksScreen } from "looks/view.slint";
 import { LooksDialogs } from "looks/dialogs.slint";
-import { SettingsUi } from "settings/state.slint";
+import { SettingsUi, UpdateUi, UpdatePhase } from "settings/state.slint";
 import { SettingsScreen, AboutScreen, LicencesScreen } from "settings/view.slint";
 import { SettingsDialogs } from "settings/dialogs.slint";
 import { CustomiseUi } from "customise/state.slint";
@@ -51,7 +51,7 @@ import { KeyboardDialogs } from "keyboard/dialogs.slint";
 import { ProfileToast } from "keyboard/profile-toast.slint";
 
 // The structs and enums an exported global uses are exported with it.
-export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, ShareUi, KeyboardUi }
+export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, ShareUi, KeyboardUi, UpdateUi, UpdatePhase }
 export { Tokens, Icons, LedIcons, Shell, Nav, Screen, Stage, BoardKey, Covers, CardMenu, FocusMode, MenuRow }
 export { LayerRole, RoleArt, RoleWord }
 // What `nuk::glue!` and the lines above every screen need.

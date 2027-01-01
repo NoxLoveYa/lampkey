@@ -44,6 +44,8 @@ fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
             logging::init(LogFile::Daemon);
             log::info!("Lampkey {} daemon starting", led_core::APP_VERSION);
             platform::carry_over::log_unused_folders();
+            // The window that asked for an update was closed by the installer.
+            let open_gui = open_gui || gui::update::window_asked();
             daemon.run(open_gui, brands::BRANDS, platform::hid::bus())
         }
         Ok(daemon::Claim::Running) if open_gui => daemon::open_gui_in_running_daemon(),

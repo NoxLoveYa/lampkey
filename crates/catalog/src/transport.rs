@@ -63,7 +63,7 @@ pub(crate) fn fetch_bytes(
 }
 
 #[cfg(feature = "download")]
-pub use http::Http;
+pub use http::{Http, post_json};
 
 #[cfg(feature = "download")]
 mod http {
@@ -96,7 +96,17 @@ mod http {
             Self::with(true, true)
         }
 
+        /// For a file of the size of the app: the body has half an hour, enough for 25 MB at 120 kbit/s. What arrives
+        /// is checked against the owner's signature.
+        pub fn for_large_files() -> Self {
+            Self::with_body(true, false, Duration::from_secs(30 * 60))
+        }
+
         fn with(https_only: bool, same_host: bool) -> Self {
+            Self::with_body(https_only, same_host, Duration::from_secs(120))
+        }
+
+        fn with_body(https_only: bool, same_host: bool, body: Duration) -> Self {
             let mut config = ureq::Agent::config_builder();
             if same_host {
                 // Followed here, one by one.
@@ -109,13 +119,27 @@ mod http {
                 .timeout_resolve(Some(Duration::from_secs(15)))
                 .timeout_connect(Some(Duration::from_secs(15)))
                 .timeout_recv_response(Some(Duration::from_secs(30)))
-                .timeout_recv_body(Some(Duration::from_secs(120)))
-                .timeout_global(Some(Duration::from_secs(180)))
+                .timeout_recv_body(Some(body))
+                .timeout_global(Some(body + Duration::from_secs(60)))
                 .user_agent(concat!("lampkey/", env!("CARGO_PKG_VERSION")))
                 .build()
                 .into();
             Self { agent, same_host }
         }
+    }
+
+    /// Sends `json` and gives the status of the answer. `http` only to this PC, for a test.
+    pub fn post_json(url: &str, json: &str) -> Result<u16, FetchError> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .https_only(!url.starts_with("http://127.0.0.1:"))
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(12)))
+            .user_agent(concat!("lampkey/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
+        let request = agent.post(url).content_type("application/json");
+        let response = request.send(json).map_err(map_error)?;
+        Ok(response.status().as_u16())
     }
 
     impl Default for Http {

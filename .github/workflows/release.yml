@@ -90,16 +90,45 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  publish:
+  # The app installs a new version only with this signature (docs/ARCHITECTURE.md, "Self-update").
+  sign:
     if: github.ref_type == 'tag'
     needs: build
+    runs-on: ubuntu-latest
+    # The secret key lives in this environment, which needs the owner's approval for every run.
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Compiled with no secret in the environment, as in catalog.yml.
+      - name: Build xtask
+        run: cargo build -p xtask --locked
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-files
+          path: dist
+      - name: The files are those of the list
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Sign the list
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_PASSWORD: ${{ secrets.RELEASE_SIGNING_PASSWORD }}
+        run: target/debug/xtask release-sign dist/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-files
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-files
+          name: signed-files
           path: dist
       - name: Draft release
         env:

@@ -10,7 +10,7 @@ Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB 
 |---|---|
 | Process model | Two processes from one exe: a tiny **daemon** (tray, lighting engine, devices) that always runs, and a **GUI** process (Slint) started on demand that exits when its window closes. |
 | Slint renderer | `renderer-software` on `backend-winit`. No GPU context, smallest binary, partial redraw. |
-| Providers | Built-in Rust crates, compiled into the exe, that load the vendor SDK library at runtime with `libloading`, where the brand has one. Only the vendor library is downloaded, never our own code. |
+| Providers | Built-in Rust crates, compiled into the exe, that load the vendor SDK library at runtime with `libloading`, where the brand has one. Only the vendor library is downloaded, never provider code. |
 | Provider catalog | Signed JSON (minisign, Ed25519), HTTPS only, pinned SHA-256 per artifact, copy embedded in the exe for offline detection. |
 | Reactive input | Windows Raw Input (`RIDEV_INPUTSINK`), registered only while a reactive effect, the Caps Lock light or the window's preview needs keys; on Wooting boards also the keys down as the board reports them on its own HID interface, read only, under the same rule. Not a low-level hook, not the Wooting Analog SDK. |
 | Frame pacing | Event-driven. Static lighting means no timer at all. Animated lighting runs at the profile FPS (default 30), capped by the device. |
@@ -409,7 +409,7 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 ### Locations (Windows; `dirs` gives the XDG and macOS equivalents)
 
 - `%APPDATA%\lampkey\`: `settings.json` (the Settings fields plus the active profile), `profiles\<uuid>.json`.
-- `%LOCALAPPDATA%\lampkey\`: `providers\` (SDKs, `installed.json`), `catalog\` (cache + `.minisig`), `logs\` (`daemon.log`, `gui.log`).
+- `%LOCALAPPDATA%\lampkey\`: `providers\` (SDKs, `installed.json`), `catalog\` (cache + `.minisig`), `logs\` (`daemon.log`, `gui.log`), `updates\` (section 10, "Self-update").
 - The app was led-setter up to 1.1.0, whose releases look under that name only. Each of the two places keeps a `led-setter` folder while it is the only one there: nothing is renamed, so the user can go back to such a release. With both there `lampkey` is used and the other left alone, which the daemon's log says at its start.
 
 ### Profile file
@@ -500,7 +500,7 @@ scripts/measure-idle.ps1
   - `ubuntu-latest`: `cargo test -p core -p effects -p catalog -p brands -p 'provider-*' -p xtask`, the preset, layout and switch checks, plus `cargo check --workspace` without the installer's window (Windows only), which keeps the code cross-ready. It warns when the catalog is not signed.
   - Both jobs start together.
   - The windows job also builds the installer (`scripts/installer.ps1`), so a broken script fails CI.
-- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `lampkey-<ver>-windows-x64.zip` (portable), `lampkey-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It fails for an unsigned catalog before it builds. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
+- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `lampkey-<ver>-windows-x64.zip` (portable), `lampkey-<ver>-windows-x64-setup.exe`, `SHA256SUMS` and, once there is a key, `SHA256SUMS.minisig` ("Self-update" below). "Run workflow" is a dry run that keeps the files as a workflow artifact only. It fails for an unsigned catalog before it builds. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
 - Installer (`installer/`, the installer of `native-ui-kit` in a copy of its own): a small window in place of a wizard, with a package of Inno Setup 6 in it that does the work silently. Per user, no admin, into `%LOCALAPPDATA%\Programs\Lampkey`. `scripts/installer.ps1` builds it. `app.iss` holds what it knows about Lampkey and `setup.iss` what is installed and what happens to a running Lampkey; the other files stay close to the kit's, with a `Lampkey:` comment where they differ.
   - The window's icon is loaded with `LoadIconWithScaleDown`: a size the `.ico` has no frame of is scaled down from a larger one. It is in the common controls of version 6, which `setup.manifest` asks for and Windows takes from its own `WinSxS`.
   - At the end of an installation and of a removal Windows is told to read icons again (`ChangesAssociations`, which sends `SHCNE_ASSOCCHANGED`): after an update with a new icon it may otherwise go on to show the old one at 64 px and more.
@@ -517,6 +517,23 @@ scripts/measure-idle.ps1
   - `installer/test.ps1` installs, updates (also from the released 1.1.0) and removes it for real. It is for a test PC with a signed-in desktop session, and stops at the start without one; CI does not run it.
 - The portable zip stays available. Autostart points at wherever the exe lives.
 - Third-party notices: `scripts/third-party.ps1` writes `THIRD-PARTY.md` with `cargo-about`, and CI checks it. The installer ships it as `THIRD-PARTY.txt`; the app's Licences page shows it.
+
+### Self-update
+
+The window updates the app from the releases on GitHub (`crates/gui/src/update`, shown by `app/update.rs`). The daemon still makes no network connections.
+
+- Once a day, if "Look for updates" is on, the window reads `releases/latest/download/SHA256SUMS` and `SHA256SUMS.minisig`. The signature must fit `RELEASE_PUBLIC_KEY` (`crates/catalog/src/signature.rs`), a key of its own. The list names the installer, and with it the version. Only a newer version is news: a dot on the gear until Settings was open. A release without a signature (up to 1.2.0) is none.
+- "Update" asks first. Then the installer of that version is downloaded into `%LOCALAPPDATA%\lampkey\updates`, checked against the signed hash, the folder with the looks, presets and settings is copied to `updates\settings-before` (no copy, no installation), and the installer runs with `/SILENT /LOG=`. It closes the daemon and with it the window, and starts the new daemon with `--tray`. The file `updates\reopen` tells that one to open the window.
+- Nothing puts `settings-before` back: the installer does not touch the data folders, and a version leaves files of a newer format alone.
+- `updates\state.json` outlives the version that wrote it: the version that ran last, the one before it, the one the user went back from. Fields may be added, never changed. An installer started by hand counts too, as each start compares the versions.
+- "Go back" leads to the version before, never further. The dialog asks what broke, sends the report (below), and then installs that version in the same way, from the installer that was kept or from its release. The version left is not offered again until a newer one is out; "Try again" installs it.
+- A report goes to a relay (`reports/`, a Cloudflare Worker) that posts it as an issue, so that nobody needs an account. `updates\report.json` keeps it until it is sent, 7 days at most: the next start tries again. When the relay is gone or refuses it, and while `OWNERS_RELAY` (`update/report.rs`) is `None`, the browser opens the form `bug.yml`, filled in.
+- `OLDEST_WAY_BACK` (`crates/gui/src/update/mod.rs`) is the oldest version one may go back to. Raise it to the version about to be released when going back past it would do harm. The button is then "Report a bug", as it is when no version came before.
+- A portable copy (no `unins000.exe` beside it) hears of a new version and opens its page.
+
+The key, once: `$env:RELEASE_SIGNING_PASSWORD = '<a long passphrase>'; cargo xtask release-keygen <empty dir>`. Put the printed public key into `OWNERS_RELEASE_KEY`, keep `release.key` and the passphrase as described in `catalog/README.md`, and store both as `RELEASE_SIGNING_KEY` and `RELEASE_SIGNING_PASSWORD` in a GitHub environment `release-signing` with the owner as required reviewer. The `sign` job of `release.yml` does the rest. Until there is a key the app looks for no new version, and releases are made as before.
+
+To try it without a release, compile with `LAMPKEY_RELEASES=<folder>` (laid out like the releases: `latest/download`, `download/v1.3.0`) and `LAMPKEY_RELEASE_KEY=<public key>`.
 
 ### Licensing
 

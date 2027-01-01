@@ -68,6 +68,7 @@ mod stage;
 mod switches;
 #[cfg(test)]
 mod tests;
+mod update;
 
 /// Edits of the draft coalesce into one `PreviewProfile` per tick (about one display frame).
 const PREVIEW_TICK: Duration = Duration::from_millis(16);
@@ -255,6 +256,8 @@ pub struct App {
     notices: notices::Notices,
     /// The vendor SDK flow; `None` until `enable_sdk`.
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
+    /// The update of the app; `None` until `enable_update`.
+    pub(crate) update: RefCell<Option<update::UpdateCtl>>,
     /// The switch picker and per-key dialog; `None` until `enable_switches`.
     pub(crate) switches: RefCell<Option<switches::SwitchCtl>>,
     /// The online presets' workers; `None` until `enable_online`.
@@ -357,6 +360,7 @@ impl App {
                 settings: Settings::default(),
             }),
             sdk: RefCell::new(None),
+            update: RefCell::new(None),
             switches: RefCell::new(None),
             online: RefCell::new(None),
             preset_models: presets::Models::default(),
@@ -482,6 +486,7 @@ impl App {
             (Tag::GetSettings, Response::Settings(settings)) => {
                 self.settings_loaded(settings);
                 self.sdk_check_due();
+                self.update_look_due();
             }
             (Tag::Sdk(job, step), Response::Ok) => self.sdk_daemon_replied(job, step, Ok(())),
             (Tag::SetSettings | Tag::SetLight, Response::Ok) => {}

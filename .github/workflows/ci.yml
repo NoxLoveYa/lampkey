@@ -100,6 +100,8 @@ jobs:
           if [[ -n $presets && -n $code ]]; then
             echo "::notice::This pull request changes presets and the code that checks them: the presets were checked by its own code, not by the one of $BASE (docs/PRESETS.md 9.2)."
           fi
+      # The relay for bug reports, against a GitHub of its own.
+      - run: node --test reports/report.test.js
       # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
       - run: cargo run --locked -p xtask -- layouts
       # Only index-bot.yml writes presets/index.json, from the files on main.

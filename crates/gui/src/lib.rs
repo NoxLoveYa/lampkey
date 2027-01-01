@@ -37,6 +37,7 @@ mod selection;
 mod stack;
 mod switches;
 mod thumbs;
+pub mod update;
 mod worker;
 
 pub use app::CoverGroup;
@@ -155,6 +156,13 @@ pub fn run(launch: Launch, answered: impl FnOnce()) -> Result<(), Box<dyn Error>
             app.enable_sdk(sdk::Env::native(backend, post));
         }
         None => log::warn!("no data folder: vendor SDKs can't be installed"),
+    }
+    let post: update::Post = std::sync::Arc::new(|msg| on_app(move |app| app.update_msg(msg)));
+    let settled = client.clone();
+    let settled = Box::new(move || settled.flush(LAST_ANSWER));
+    match update::Env::native(post, settled) {
+        Some(env) => app.enable_update(env),
+        None => log::warn!("no data folder: Lampkey can't update itself"),
     }
     // The online presets: nothing is fetched here, only when the Presets screen opens.
     match online::Backend::native() {

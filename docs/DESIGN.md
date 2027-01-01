@@ -344,7 +344,7 @@ Two columns, one under the other in a narrow window; rows 60 high with a line of
 (Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away, Sleep mode
 ("Set times" works before it is turned on). Keys: Show the Fn layer, Show Caps Lock, Show locked keys, Show profile changes, one short line
 each; what Lampkey reads for them and what they need is said once, in a note under the rows.
-Online: Shared presets (the answer of 5.7), Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
+Lampkey: the version, with Update, its progress, Go back or Report a bug. Online: Shared presets (the answer of 5.7), Look for updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
 typeface, source code, licences of others.
 
 ### 5.12 Share (`app-share*`)

@@ -96,6 +96,7 @@ impl App {
             move || {
                 if let Some(app) = weak.upgrade() {
                     app.sdk_check_due();
+                    app.update_look_due();
                 }
             }
         });

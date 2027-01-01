@@ -90,3 +90,45 @@ export global SettingsUi {
 
     in-out property <SettingsDialog> dialog;
 }
+
+// How the app stands to its newest release (`src/app/update.rs`).
+export enum UpdatePhase { current, available, working, skipped }
+
+export global UpdateUi {
+    in property <UpdatePhase> phase: UpdatePhase.current;
+    // A release that the user has not seen in Settings: the dot on the gear.
+    in property <bool> dot;
+    in property <string> version: SettingsUi.version;
+    in property <string> newest;
+    // Where "Go back" leads. Empty: nowhere, and the button is "Report a bug".
+    in property <string> previous;
+    in property <string> status;
+    // A portable copy opens the page of the release instead.
+    in property <bool> installed;
+
+    in property <float> progress;
+    in property <bool> unknown;
+    in property <string> stage;
+    in property <string> amount;
+    in property <bool> can-cancel;
+
+    callback update-clicked();
+    callback cancel-clicked();
+    callback news-clicked();
+    callback report-clicked();
+
+    // "Update" asks first: nothing is downloaded or installed without a yes.
+    in-out property <bool> confirming;
+    callback confirmed();
+
+    // The bug report.
+    in-out property <bool> asking;
+    in-out property <int> kind: -1;
+    in-out property <string> words;
+    in property <string> keyboard;
+    in property <string> system;
+    // The app sends it itself. Otherwise it opens on GitHub, where the user posts it.
+    in property <bool> direct;
+    in property <bool> sending;
+    callback reported(int, string);
+}
