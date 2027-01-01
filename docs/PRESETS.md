@@ -456,10 +456,11 @@ edit too.
   nothing of it is handed on, and the check picks as the timer's does. Another issue, a new title or a label starts
   nothing.
 - **One run at a time and one waiting.** A newer waiting run takes the place of the older, which then runs no job and
-  asks nothing. An event that starts nothing is put in a group of its own, as GitHub would otherwise let it take that
+  makes no request. An event that starts nothing is put in a group of its own, as GitHub would otherwise let it take that
   place.
 - **Never two checks at once:** the job of `preset-nudge` that calls the check, the timer's run and a run by hand share
-  one lock, and every one of them that waits is kept.
+  one lock, and up to 100 of them wait in turn. A run of `preset-nudge` started by hand can be replaced like any other;
+  one of `preset-check` is not.
 
 A run takes at most **3 presets, one an author, the one waiting longest first**. A preset waits when its issue is open,
 labelled `preset`, neither `published` nor locked, and the bot never answered on it, or its text was edited since the
@@ -483,9 +484,11 @@ runs the check for it by its number.
 makes under 40, however long the threads are: it reads the lists, each of its 3 issues three times and at most the last
 200 comments of each, writes a comment and two label changes on each, and may ask for the next run.
 
-**The worst hour** is 440 requests. Every run that an event or another run asks for goes through `preset-nudge`, which
-has one at a time and pauses 7 minutes before it asks anything: 9 at most ask in any hour. The timer adds 2. That is 11
-runs of 40, whatever the number of issues, edits and accounts. Runs by hand come on top.
+**The worst hour** is planned at 440 requests, rounded up: a full run was counted at 22 REST requests. The list of
+what waits and the label changes also use GraphQL, which has a limit of its own. Every run that an event or another
+run asks for goes through `preset-nudge`, which has one at a time and pauses 7 minutes before it asks anything: 9 at
+most ask in any hour. The timer adds about 2. That is 11 runs of 40, whatever the number of issues, edits and
+accounts. Runs by hand come on top.
 
 **The worst hour in runners:** one check at a time, and 4 jobs at once at most (the pause of one run beside the 3 answer
 jobs of a timer's run). A nudged run is 7 jobs at most and holds one runner through its pause. An event that starts
@@ -493,7 +496,9 @@ nothing costs a run with every job skipped: no runner, no request.
 
 **When a check fails.** One that ends with an error or takes over 6 minutes is answered "could not be checked", which
 counts as answered: an edit of the text tries it again. The others go on. When xtask does not build, the presets folder
-of `main` does not pass or GitHub does not give the issue, nothing is said and the next run tries.
+of `main` does not pass or GitHub does not give the issue, nothing is said and the next run tries. A run can therefore ask
+for the next one without having answered anything: the 7 minutes bound what that costs, and the owner closes the issue
+that keeps coming back.
 
 A comment starts a runner only if it begins with `/approve` and comes from an owner, member or collaborator; the
 account's write access is asked before anything is checked out.
